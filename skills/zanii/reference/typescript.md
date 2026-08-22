@@ -18,8 +18,18 @@ N-party co-signed receipts — `swarm` v0.2.0 with the on-ledger authority layer
 the real-world provenance set `@zanii/{provenance,custody,decisions}` (content credentials,
 supply-chain custody chains, auditable algorithmic decisions), `@zanii/sentinel`
 (runtime behavioral monitoring), the institutional-trust set `@zanii/{credentials,gov}`
-(domain-bound verifiable credentials; public-sector algorithmic accountability), and `@zanii/health`
-(medical audit trails with per-episode *unlinkable* tags).
+(domain-bound verifiable credentials; public-sector algorithmic accountability), `@zanii/health`
+(medical audit trails with per-episode *unlinkable* tags), `@zanii/cv` (AgentCV — a signed,
+portable view over the ledger; the summary is the ledger's un-inflatable aggregate), and the
+agent-economy set `@zanii/{escrow,insurance,federation}` (conditional payments with a
+Merkle-proven release verdict; underwriting risk facts — never a score; cross-ledger witness
+policies + the equivocation proof), the lifecycle/governance set
+`@zanii/{succession,sla,constitution,pq}` (signed key-rotation continuity; receipt-computed
+service agreements with chain-proven completeness; the agent's rules as signed policy;
+hybrid Ed25519+ML-DSA post-quantum rails), and the custody/interop/legal set
+`@zanii/{broker,vc,kyb}` (receipt-or-nothing credential broker — the agent never holds raw
+keys; W3C VC 2.0 bridge with genuine eddsa-jcs-2022 proofs; two-way owner↔domain
+legal-entity binding).
 
 Accountability (0.3.0): `record()` **salts** the payload by default (keep the returned `nonce`
 or pass a `nonceStore` to prove it later with `verifyPayload`; `salt: false` to opt out);

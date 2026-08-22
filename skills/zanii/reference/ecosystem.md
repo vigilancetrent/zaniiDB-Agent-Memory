@@ -1,14 +1,19 @@
 # Zanii — optional ecosystem packages
 
-Install only what a task needs. TS on npm; Python modules ship inside `zanii` (0.15.0).
-All packages below are **published**. 38 optional npm packages: the five ecosystem
+Install only what a task needs. TS on npm; Python modules ship inside `zanii` (0.19.0).
+All packages below are **published**. 49 optional npm packages: the five ecosystem
 (`ai,webhooks,testing,monitor,react`), the ten standalone, four framework/privacy
 (`langchain,openai-agents,retention,redact`), three standards-landing
 (`a2a-directory,x402,erc8004`), four UAE-compliance
 (`consent,admissibility,fta,walls`), `memory` (provable hash-chained agent memory), and
 three trust-boundary (`kya,attest,swarm`), `subject` (per-subject auditability), three
 real-world provenance (`provenance,custody,decisions`), `sentinel` (runtime behavioral monitoring), two
-institutional-trust (`credentials,gov`), and `health` (medical audit trails).
+institutional-trust (`credentials,gov`), `health` (medical audit trails), `cv` (AgentCV), three
+agent-economy (`escrow` conditional payments, `insurance` machine-verifiable underwriting,
+`federation` cross-ledger interop), four lifecycle/governance (`succession` signed key-rotation
+continuity, `sla` receipt-computed service agreements, `constitution` rules as signed policy,
+`pq` post-quantum hybrid signing), and three custody/interop/legal (`broker` receipt-or-nothing
+credential broker, `vc` W3C VC 2.0 bridge, `kyb` owner-to-legal-entity binding).
 
 ## `@zanii/ai` — one-line framework tool instrumentation (npm)
 Wrap a Vercel-AI-SDK-style tools map (or any tool with `execute`) so every call is receipted.
@@ -120,7 +125,7 @@ Integrate via each framework's **own hook** (not per-tool wrapping) — attach o
 
 ---
 
-## Standards-landing packages (published — v0.1.0 npm · zanii 0.15.0 Python)
+## Standards-landing packages (published — v0.1.0 npm · zanii 0.19.0 Python)
 
 For the A2A / agentic-commerce era. TS + Python parity.
 
@@ -139,7 +144,7 @@ For the A2A / agentic-commerce era. TS + Python parity.
 
 ---
 
-## UAE-compliance packages (published — v0.1.0 npm · zanii 0.15.0 Python)
+## UAE-compliance packages (published — v0.1.0 npm · zanii 0.19.0 Python)
 
 Regional law as product. TS + Python parity.
 
@@ -160,7 +165,7 @@ Regional law as product. TS + Python parity.
 
 ---
 
-## Provable agent memory (published — v0.1.0 npm · zanii 0.15.0 Python)
+## Provable agent memory (published — v0.1.0 npm · zanii 0.19.0 Python)
 
 - **`@zanii/memory`** / **`zanii.memory`** — hash-chained agent memory: a `memory.write` receipt records what an
   agent remembered and when, with a **salted content commitment** (raw memory never leaves your system) and a
@@ -174,7 +179,7 @@ Regional law as product. TS + Python parity.
 
 ---
 
-## Trust-boundary packages (published — kya/attest v0.1.0, swarm v0.2.0 npm · zanii 0.15.0 Python)
+## Trust-boundary packages (published — kya/attest v0.1.0, swarm v0.2.0 npm · zanii 0.19.0 Python)
 
 Close the accountability gaps: who you transact with, which code ran, and N-party teams.
 
@@ -199,7 +204,7 @@ Close the accountability gaps: who you transact with, which code ran, and N-part
 
 ---
 
-## Per-subject auditability (published — v0.1.0 npm · zanii 0.15.0 Python · core/sdk 0.4.0)
+## Per-subject auditability (published — v0.1.0 npm · zanii 0.19.0 Python · core/sdk 0.4.0)
 
 - **`@zanii/subject`** / **`zanii.subject`** — the **end user's own slice** of the ledger: a platform's
   millions of end users each hold their own `did:key` and independently verify what agents did on *their*
@@ -215,7 +220,7 @@ Close the accountability gaps: who you transact with, which code ran, and N-part
 
 ---
 
-## Real-world provenance (published — v0.1.0 npm · zanii 0.15.0 Python)
+## Real-world provenance (published — v0.1.0 npm · zanii 0.19.0 Python)
 
 The same receipt that makes an AI agent accountable makes a shipment, an artwork, and an
 algorithm accountable. TS + Python parity.
@@ -240,7 +245,7 @@ algorithm accountable. TS + Python parity.
 
 ---
 
-## Runtime behavioral monitoring (published — v0.1.0 npm · zanii 0.15.0 Python)
+## Runtime behavioral monitoring (published — v0.1.0 npm · zanii 0.19.0 Python)
 
 - **`@zanii/sentinel`** / **`zanii.sentinel`** — "antivirus for agents": the behavioral layer between
   `@zanii/monitor` (log integrity) and `@zanii/policy` (pre-action rules). `buildBaseline(agentId, { receipts, delegation })`
@@ -261,7 +266,7 @@ algorithm accountable. TS + Python parity.
 
 ---
 
-## Institutional trust (published — v0.1.0 npm · zanii 0.15.0 Python)
+## Institutional trust (published — v0.1.0 npm · zanii 0.19.0 Python)
 
 - **`@zanii/credentials`** / **`zanii.credentials`** — verifiable institutional credentials (diplomas,
   licences, certifications), offline-verifiable in ms with no call to the registrar. **The package is
@@ -287,7 +292,7 @@ algorithm accountable. TS + Python parity.
 
 ---
 
-## Medical audit trails (published — v0.1.0 npm · zanii 0.15.0 Python)
+## Medical audit trails (published — v0.1.0 npm · zanii 0.19.0 Python)
 
 - **`@zanii/health`** / **`zanii.health`** — medical audit trails **without leaking the pattern**. For
   medicine the **metadata IS the sensitive data** (access frequency to an oncology or psychiatric
@@ -311,3 +316,128 @@ algorithm accountable. TS + Python parity.
     policy, but we make ignoring it undeniable. *A hole we deliberately keep open: a closed one kills patients.*
   - `fetchEpisodes(seed)` — the multi-tag fetch `@zanii/subject` lacks; **only the seed-holder can link
     the chain.** Deps `@zanii/core` + `@zanii/subject`. **Zero server changes.**
+
+---
+
+## AgentCV (published — v0.1.0 npm · zanii 0.19.0 Python)
+
+- **`@zanii/cv`** / **`zanii.cv`** — AgentCV: a signed, portable CV over data the ledger **already holds**
+  (a *view*, not a new datastore) — `@zanii/kya`'s "read an agent's verified history" made portable.
+  The design's load-bearing idea: a CV has **two kinds of content, NOT equally trustworthy**, and it says
+  so. `summary` is the ledger's **own aggregate** (from `/v1/reputation` — receipts, first/last seen,
+  counterparties, revoked, anchored) — **the agent cannot inflate it**. `work`/`authority`/`benchmarks`/
+  `skills` are **curated**: each entry points at a verifiable receipt/cert hash (nothing fabricable), but
+  the agent chooses **which** to include. **A CV proves its entries are real; it does NOT prove the history
+  is complete** (the omission asterisk). `verifyCV` runs **offline** (structure + the subject's signature —
+  altered-after-signing or signed-by-another-key fails) and surfaces curation **warnings** a reader should
+  see: a `work` list longer than `summary.receipts`, a `skill` with no backing authority scope, a `revoked`
+  subject. `buildCV`, `signCV`, `generateCV` (pull the ledger aggregate), `cvHash`, `summarize`.
+  Cross-language: a Python-signed CV verifies in TS. Deps `@zanii/core` + `@zanii/a2a-directory`.
+
+## Agent economy (published — v0.1.0 npm · zanii 0.19.0 Python)
+
+- **`@zanii/escrow`** / **`zanii.escrow`** — conditional payments as **verifiable agreements, never held
+  funds**. Three artifacts: co-signed **terms** (`buildEscrowBody` — payer/payee/`Money` in integer minor
+  units/receipt criteria/optional M-of-N `arbiters`; self-arbitration banned), a deterministic **release
+  verdict** (`checkRelease` — receipt valid + matches EVERY criterion + **Merkle inclusion proof required**:
+  "a receipt without evidence is a claim, not a trigger"), and signed **settlement instructions**
+  authorized by whoever gives something up (`buildRelease` → payer or arbiter threshold; `buildRefund` →
+  payee or threshold; `verifyInstruction` ignores signatures from DIDs with no role). Settlement then moves
+  on x402 rails — tie the tx back with `@zanii/x402` `verifySettlement`. Limit: Zanii cannot force a
+  transfer — a payer refusing a valid release is **provably in breach, attributable not impossible**.
+  Deps `@zanii/core` + `@zanii/payments`.
+- **`@zanii/insurance`** / **`zanii.insurance`** — machine-verifiable underwriting: the "insurable agent"
+  unlock. `riskProfile`/`buildRiskProfile` derive underwriting **FACTS** from the same un-inflatable
+  `/v1/reputation` aggregate AgentCV uses + delegated authority — **deliberately never a score** (a Zanii
+  score gets gamed and creates liability; insurers price). Deterministic flags: `REVOKED`,
+  `NOT_FULLY_ANCHORED`, `THIN_HISTORY` (<50 receipts), `STALE` (>30d), `WILDCARD_AUTHORITY`. A **policy**
+  insurer+holder co-sign (`buildPolicyBody` — premium/limit same-currency minor units, covered scopes,
+  period, optional `risk_profile_hash` pinning the underwriting basis). A **claim** cites incidents by
+  receipt hash; `assessClaim` is deterministic — terms verdict (`ok`) plus `proven`/`unproven` lists from
+  supplied receipt+inclusion evidence (**unproven is a fact for the adjuster, not a failure**). Limit:
+  **ledger silence is unknown, not good** — thin history is flagged, not rewarded.
+  Deps `@zanii/core` + `@zanii/a2a-directory` + `@zanii/payments`.
+- **`@zanii/federation`** / **`zanii.federation`** — cross-ledger interop: what makes Zanii a *protocol*.
+  Kills the split-view attack client-side: (1) `createWitnessPolicy` — the log signs its own bar ("my
+  checkpoints count only when ≥M of these named witnesses co-sign"; a log cannot witness itself);
+  `verifyFederatedSth` enforces it (M **distinct** recognised witnesses, strangers ignored). (2)
+  `gossipOnce(logId, sources)` — fetch the checkpoint from several vantage points and compare.
+  (3) **The equivocation proof** (`buildEquivocationProof`/`verifyEquivocationProof`): two validly signed
+  STHs, same log key, same size, **different roots** — self-contained, offline-checkable, no innocent
+  explanation; canonical ordering so both assembly orders hash identically. Different sizes are NOT
+  equivocation (honest growth — use `@zanii/monitor` for append-only). Limit: proves consistency between
+  views, not completeness — split views are caught when views are compared; what dies is *quiet*
+  equivocation. Deps `@zanii/core` + `@zanii/witness`.
+
+## Lifecycle, agreements, governance, post-quantum (published — v0.1.0 npm · zanii 0.19.0 Python)
+
+- **`@zanii/succession`** / **`zanii.succession`** — key rotation with **signed continuity**: the owner
+  (the root authority whose delegation empowered the old key) attests "B succeeds A", so
+  reputation/CV history survives a rotation. The **owner's signature is required** (without it,
+  succession is just a claim); the predecessor's countersignature is optional (`cosigned` — strictly
+  stronger for planned rotations, deliberately NOT required after a compromise). The load-bearing rule:
+  `reason:'compromise'` **REQUIRES `compromised_at`** — it brackets the trusted window, and
+  `combinedSummary` marks post-compromise receipts as suspect instead of silently inheriting them.
+  `verifyLineage` (one owner per lineage — a sale is not a succession; refuses cycles/disconnects),
+  `combinedSummary` (conservative: sums labeled an upper bound, counterparties not summed). Limit:
+  continuity of **authority**, not identity of code (`attest` is which-code-ran).
+- **`@zanii/sla`** / **`zanii.sla`** — machine-verifiable service agreements: co-signed terms (scope,
+  window, min/max actions, `max_gap_ms` uptime proxy, optional `Money` price) with compliance
+  **computed from receipts** (`assessCompliance` — pure; breaches cite receipts; `asOf` for fair
+  mid-window checks). The honest-metrics property: the per-agent **hash chain proves completeness** —
+  the slice must be consecutive (`prev`-linked), so hiding the bad hour is an `INCOMPLETE_RECORD`
+  breach and trimming the ends shows as fewer actions + bigger edge gaps (gaps measured to window
+  boundaries). Breach kinds: `INVALID_RECEIPT`, `INCOMPLETE_RECORD`, `TOO_FEW_ACTIONS`,
+  `TOO_MANY_ACTIONS`, `MAX_GAP_EXCEEDED`. Pairs with `escrow` (breach = refund evidence). Limit:
+  receipts prove what was *recorded*; a gap breach proves ledger silence, which the parties' agreement
+  defines as breach.
+- **`@zanii/constitution`** / **`zanii.constitution`** — the walls/fta pattern generalized: **the
+  agent's rules as a signed, content-addressed document**, enforced by reuse of the existing
+  `manifest_hash` receipt field (zero server changes). Rules: `forbid`/`require_approval`/`allow`
+  over scope patterns, FIRST MATCH WINS, configurable default (deny-by-default = strict form).
+  `verifyGovernance`: a stamped receipt hitting `forbid` is a **self-incriminating violation**; a
+  missing/foreign stamp is an **ungoverned** action (visible, not silently fine); refuses to audit
+  against an unsigned rulebook. `governanceTrail` flags interleaved rulebooks (A,B,A — the `gov` red
+  flag, generalized). Limit: the stamp proves *recorded as governed* — act-time enforcement is
+  `runtime`/`policy`; approval *verification* stays with the runtime; credential custody unchanged.
+- **`@zanii/pq`** / **`zanii.pq`** (`pip install "zanii[pq]"`) — post-quantum migration rails: hybrid
+  **Ed25519 + ML-DSA-65 (FIPS 204)**. `bindPqKey` — a binding signed by BOTH keys over the same body
+  (possession of both proven); `dualSign`/`verifyDual` — **both must verify**, a missing ML-DSA sig is
+  a failure, never an Ed25519-only fallback; `transitionPayload`/`verifyTransition` — anchor the
+  binding **unsalted** into the SHA-256 Merkle log now, so the anchored timestamp proves it predates
+  any future Ed25519 break. Cross-language verified BOTH directions (final FIPS 204: noble ↔
+  dilithium-py; locked by `tests/pq_vector.json`). Limit: pre-migration receipts are **not re-signed**
+  — their post-quantum protection is the anchored timestamp, not the signature.
+
+## Custody, interop, legal identity (published — v0.1.0 npm · zanii 0.19.0 Python)
+
+- **`@zanii/broker`** / **`zanii.broker`** — the credential broker that closes the ecosystem's own
+  stated hole ("an agent still holding raw credentials can act off the rails"). One invariant: **the
+  agent never holds the credential — the broker injects it ONLY into calls that produced a receipt
+  first.** Fail-closed by construction (NOT configurable): allow-list before anything (exact https
+  **origin** equality — no `api.openai.com.evil.com` masquerade; segment-bounded path prefixes —
+  `/v1` allows `/v1/chat`, never `/v1abc`), **receipt BEFORE call** (the injected `record` must
+  durably succeed or the upstream is never contacted; ledger down = no call), secret injected only
+  after the payload hash (never in a preimage), responses scrubbed (`set-cookie`), optional
+  `@zanii/policy` gate that refuses pre-receipt. `createBroker({credentials, record, gate})` →
+  `execute(req)`. Limits: isolation requires a **separate process**, and the operator must delete
+  raw keys from the agent's env — the package removes the *need*, not the operator's choice.
+- **`@zanii/vc`** / **`zanii.vc`** — the W3C Verifiable Credentials 2.0 bridge, not cosmetic:
+  Zanii's did:key + Ed25519 + JCS **is** the W3C `eddsa-jcs-2022` cryptosuite, so `toVC` (a
+  `credentials` credential re-issued by the same issuer key) and `cvToVC` (a self-issued AgentCV)
+  emit spec-conformant VCs with genuine `DataIntegrityProof`s any standards wallet verifies —
+  and `verifyVC` verifies *anyone's* did:key eddsa-jcs-2022 VC. Guardrails: the Zanii artifact is
+  verified before bridging (forgeries refused — the bridge cannot launder), validity window checked
+  only against an explicit `at`. Cross-language: **the entire TS-issued VC — proofValue included —
+  reproduces byte-identically in Python** (Ed25519 determinism). Limits: bridges the **format, not
+  the trust model** — revocation freshness + domain root-of-trust stay Zanii-side; W3C StatusList
+  deliberately not implemented.
+- **`@zanii/kyb`** / **`zanii.kyb`** — owner-to-legal-entity binding: who is legally on the hook?
+  (`kya` screens agents; `credentials` binds institutions; this binds the **owner** did:key —
+  what `escrow`/`insurance`/`sla` need to be commercially real.) Deliberately **two-way**: the
+  company serves `/.well-known/zanii-owner.json` (owner DIDs + entity) AND the owner signs an
+  attestation naming that exact domain/entity — one-sided claims refused, no cross-domain
+  vouching, entity names match exactly (`jurisdiction`/`registration` must agree where both
+  sides state them; silence ≠ mismatch). `buildOwnerAttestation`, `verifyOwnerBinding`,
+  `fetchAndVerifyOwner`. Limit: **domain control ≠ corporate registration** — real KYB stays
+  off-protocol; a false claim becomes signed, permanent, attributable — never certified.

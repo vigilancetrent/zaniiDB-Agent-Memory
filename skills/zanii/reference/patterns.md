@@ -62,6 +62,64 @@
 - **`@zanii/custody`/`provenance`: don't over-claim.** Custody proves *who signed for the goods*, never
   what was in the box ("attestations, not atoms"). A content credential proves *who signed*, never *who
   authored*. Fraud becomes **attributable**, not impossible. Say it that way.
+- **`@zanii/escrow`: a receipt without inclusion evidence is a claim, not a trigger.** `checkRelease`
+  only returns `ok` when the receipt carries a **verified Merkle inclusion proof** — never release on a
+  bare receipt, however valid its signature. And remember who authorizes what: release = the **payer**
+  (giving up funds), refund = the **payee** (giving up the claim), arbiters for either — Zanii never
+  holds funds and cannot force a transfer; a refusal after a valid release is *provable breach*, not
+  prevented breach.
+- **`@zanii/insurance`: never invent a score, and never read silence as safety.** The package emits
+  **facts and named flags** deliberately — resist the urge to collapse them into a number (it gets gamed
+  and creates liability; insurers price). `THIN_HISTORY`/`STALE` exist because an agent that never
+  receipts its failures looks safer than it is. In `assessClaim`, `unproven` incidents are a fact for
+  the adjuster, **not** a rejection — don't treat them as one.
+- **`@zanii/federation`: differing tree sizes are NOT equivocation.** Two same-size STHs with different
+  roots are damning; different sizes can be honest growth between fetches — use `@zanii/monitor`'s
+  consistency proofs for append-only. And `verifyFederatedSth` counts only **distinct,
+  policy-recognised** witnesses — a pile of co-signatures from unknown DIDs proves nothing.
+- **`@zanii/succession`: succession records continuity, revocation kills authority — do BOTH.**
+  A succession cert does not disable the old key; after a compromise, also revoke the old
+  delegation or the attacker keeps acting under it. And `reason:'compromise'` REQUIRES
+  `compromised_at` (build-time throw) — without the bracket, inherited history can't be honestly
+  assessed. Never treat `combinedSummary` totals as deduplicated: they are labeled an upper bound.
+- **`@zanii/sla`: hand `assessCompliance` the CONSECUTIVE chain segment, not a filtered list.**
+  The completeness proof is the `prev`-link check — pre-filtering receipts (by scope, by "relevant"
+  ones) breaks the chain and produces `INCOMPLETE_RECORD` on an honest provider. Pass the raw
+  export slice; the function does the in-window/in-scope filtering itself. Use `asOf` for
+  mid-window checks or the trailing silence counts as breach.
+- **`@zanii/constitution`: `manifest_hash` is the whole mechanism — stamp it or nothing binds.**
+  An agent that records without `provenance.manifestHash` produces *ungoverned* actions, which
+  `verifyGovernance` flags but nothing prevents. The constitution constrains only when the
+  verifier demands the stamp. And `require_approval` results are a to-do list for the auditor
+  (demand the owner-signed confirmations) — the package deliberately does not verify them.
+- **`@zanii/pq`: record the transition UNSALTED (`salt: false`).** `record()` salts payloads by
+  default, which makes `payload_hash` unverifiable without the nonce — `verifyTransition` will
+  fail with "was it recorded salted?". A PQ binding is public by design; the unsalted hash is the
+  point. And never accept an Ed25519-only fallback where dual-signing was promised — `verifyDual`
+  refuses it, so should any custom verifier.
+- **`@zanii/broker`: the invariant is receipt-BEFORE-call, and it only works if the keys move.**
+  The `record` function you inject MUST throw unless the receipt is durably accepted (record +
+  flush + check the submit results — a fire-and-forget queue defeats the whole point). And the
+  broker removes the agent's *need* for credentials; it cannot remove credentials the operator
+  left in the agent's env — deploy it as a separate process AND delete the raw keys. Allow-list
+  entries are origins + path prefixes, required and non-empty; never grant `*`.
+- **`@zanii/vc`: bridge the format, never claim the trust model.** A VC from `toVC` proves what
+  the Zanii credential proved — `verifyVC` checks the proof and (only with explicit `at`) the
+  window; it does NOT check revocation or resolve the issuer's domain. Acceptance still needs
+  `@zanii/credentials` `verifyCredential`. And never map W3C StatusList cosmetically — a
+  revocation mechanism you don't actually serve is a liveness lie.
+- **`@zanii/kyb`: both halves or nothing.** A signed attestation without the domain's
+  `.well-known` listing proves nothing (anyone can sign a claim); a domain listing without the
+  key's attestation proves nothing (anyone can list any DID). And domain control ≠ corporate
+  registration — never present a kyb `ok` as "Zanii verified this company"; present it as "the
+  key and the domain agree who they are, attributably."
+- **`@zanii/cv`: the `summary` is trustworthy; the curated sections are not *complete*.** A CV's
+  `summary` is the ledger's own count (from `/v1/reputation`) — the agent **cannot inflate** it. But
+  `work`/`benchmarks`/`skills` are **curated**: each entry is verifiable, yet the agent chose *which* to
+  include and can omit a bad run. Never present a CV's work list as the agent's *complete* history —
+  `verifyCV` even warns when the list exceeds `summary.receipts`. A CV proves its entries are real, not
+  that nothing was left out. And `verifyCV` is offline/structural — to verify the underlying history,
+  follow `summary.audit_bundle` (`verifyAuditBundle`) or `resolveAndVerify`.
 
 ## Choosing the layer
 - Just need to **verify** someone else's proof/bundle → `@zanii/core` / `zanii.core`, no server, no key.

@@ -2,9 +2,9 @@
 
 Package (PyPI): `zanii`. Submodules: `zanii.core` (pure verify), `zanii.runtime`
 (rails), `zanii.mcp_proxy` (needs `pip install "zanii[mcp]"`). Ships `py.typed`.
-Ecosystem modules (published, `zanii` 0.15.0): `zanii.{webhooks,testing,monitor,cli,
+Ecosystem modules (published, `zanii` 0.19.0): `zanii.{webhooks,testing,monitor,cli,
 compliance,kms,witness,policy,payments,embed,connectors,retention,redact,a2a_directory,
-x402,erc8004,consent,admissibility,fta,walls,memory,kya,attest,swarm,subject,provenance,custody,decisions,sentinel,credentials,gov,health}`; opt-in extras `zanii.otel` (`zanii[otel]`) and framework adapters
+x402,erc8004,consent,admissibility,fta,walls,memory,kya,attest,swarm,subject,provenance,custody,decisions,sentinel,credentials,gov,health,cv,escrow,insurance,federation,succession,sla,constitution,broker,vc,kyb}`; opt-in extras `zanii.otel` (`zanii[otel]`), `zanii.pq` (`zanii[pq]` — ML-DSA hybrid signing) and framework adapters
 `zanii.langchain` (`zanii[langchain]`), `zanii.openai_agents` (`zanii[openai-agents]`),
 `zanii.crewai` (`zanii[crewai]`) — see `reference/ecosystem.md`.
 

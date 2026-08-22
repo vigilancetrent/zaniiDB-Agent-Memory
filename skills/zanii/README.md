@@ -38,7 +38,7 @@ context (system prompt / tool docs) and load `reference/*.md` on demand.
 
 ## Keep it accurate
 
-The skill is written for the **published SDKs** (`@zanii/{core,sdk}` `v0.4.0`, `zanii` `0.15.0`). If the SDK
+The skill is written for the **published SDKs** (`@zanii/{core,sdk}` `v0.4.0`, `zanii` `0.19.0`). If the SDK
 API or the HTTP API changes, update `SKILL.md` and the matching `reference/*.md` in
 the same change — the whole value of a skill is that it's *correct*.
 

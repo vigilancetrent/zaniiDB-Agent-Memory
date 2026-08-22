@@ -31,8 +31,8 @@ payload, so business data never leaves the caller's systems.
 | **Independently monitor** a log (append-only + anchors) | `@zanii/monitor` | `zanii.monitor` (`zanii-monitor` CLI) |
 | **Trust UI** — client-side verifying React components | `@zanii/react` | *(JS only)* |
 
-Thirty-three more optional packages, **published** (`v0.1.0` npm; `@zanii/retention` + `@zanii/swarm`
-`v0.2.0`; Python parity in `zanii` 0.15.0) — see `reference/ecosystem.md` for signatures:
+Forty-four more optional packages, **published** (`v0.1.0` npm; `@zanii/retention` + `@zanii/swarm`
+`v0.2.0`; Python parity in `zanii` 0.19.0) — see `reference/ecosystem.md` for signatures:
 
 | Need | npm |
 |---|---|
@@ -70,6 +70,17 @@ Thirty-three more optional packages, **published** (`v0.1.0` npm; `@zanii/retent
 | **Verifiable credentials** — diplomas/licences, domain-bound issuer root-of-trust | `@zanii/credentials` |
 | **Public-sector accountability** — state decisions + citizen appeal pack | `@zanii/gov` |
 | **Medical audit trails** — per-episode *unlinkable* tags; break-glass is loud, not impossible | `@zanii/health` |
+| **AgentCV** — a signed, portable view over the ledger (un-inflatable summary) | `@zanii/cv` |
+| **Escrow** — conditional payments; release on a Merkle-proven receipt (never held funds) | `@zanii/escrow` |
+| **Insurance** — underwriting risk FACTS (never a score) + deterministic claims | `@zanii/insurance` |
+| **Federation** — witness policies, split-view gossip, the equivocation proof | `@zanii/federation` |
+| **Succession** — key rotation with signed continuity; compromise brackets the trusted window | `@zanii/succession` |
+| **SLA** — co-signed service terms; compliance computed from receipts, chain-proven complete | `@zanii/sla` |
+| **Constitution** — the agent's rules as signed policy; provable governance via `manifest_hash` | `@zanii/constitution` |
+| **Post-quantum** — hybrid Ed25519+ML-DSA dual-signing + anchored transition records | `@zanii/pq` |
+| **Credential broker** — the agent never holds raw keys; receipt-or-nothing injection, fail-closed | `@zanii/broker` |
+| **W3C VC bridge** — genuine eddsa-jcs-2022 DataIntegrityProofs; verify anyone's did:key VC | `@zanii/vc` |
+| **KYB** — two-way owner↔domain legal-entity binding (who is legally on the hook) | `@zanii/kyb` |
 
 Install: `npm i @zanii/sdk` or `pip install zanii`. Everything above is published; the stable
 core is `@zanii/{core,sdk,runtime,mcp-proxy}` + `zanii` (PyPI), and the rest are optional
