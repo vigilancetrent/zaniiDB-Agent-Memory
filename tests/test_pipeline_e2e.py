@@ -198,6 +198,60 @@ async def test_full_llm_pipeline_end_to_end(mock_env):
     await core.close()
 
 
+async def test_unparseable_extraction_keeps_messages_and_recovers(mock_env):
+    """An LLM that answers 200-OK with unusable text (the shape a context overflow
+    takes) must not consume the messages: the watermark holds, and the same turns
+    are extracted successfully once the output is parseable again."""
+    cfg, _, _ = mock_env
+    core = MemoryCore(cfg)
+    await core.initialize()
+    broken = True
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if request.url.path.endswith("/embeddings"):
+            data = [{"index": i, "embedding": fake_embedding(t)} for i, t in enumerate(body["input"])]
+            return httpx.Response(200, json={"data": data})
+        system = body["messages"][0]["content"]
+        if "scene segmentation" in system.lower():
+            if broken:
+                return httpx.Response(200, json={"choices": [{"message": {"content": "I'm sorry, I ca"}}]})
+            return httpx.Response(200, json={"choices": [{"message": {"content": EXTRACTION_JSON}}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": PERSONA_MD}}]})
+
+    transport = httpx.MockTransport(handler)
+    core.llm._client = httpx.AsyncClient(transport=transport)
+    core.embedder._client = httpx.AsyncClient(transport=transport)
+
+    await core.capture("u1", [{"role": "user", "content": "I lead the platform team at Zanii"}])
+    await core.end_session("u1")
+
+    # nothing extracted, but the turn is still queued — not silently discarded
+    assert core.store.count_l1() == 0
+    assert core.store.get_pipeline_state("u1")["watermark"] == 0
+    assert len(core.store.get_l0_after("u1", 0)) == 1
+
+    broken = False  # backend recovers (bigger context / smaller retry batch)
+    await core.end_session("u1")
+
+    assert core.store.count_l1() > 0, "the preserved turn must be extractable after recovery"
+    assert core.store.get_pipeline_state("u1")["watermark"] > 0
+    await core.close()
+
+
+async def test_extraction_batch_respects_char_budget(mock_env):
+    """Long conversations are split by character budget, so one prompt can't
+    overflow the model's context (the root cause of unparseable output)."""
+    from zanii_memory.pipeline.extractor import _fit_batch
+
+    rows = [{"id": i, "content": "x" * 1000} for i in range(50)]
+    fitted = _fit_batch(rows, 10000)
+    assert 0 < len(fitted) < 50, "batch must be trimmed to the budget"
+    assert [r["id"] for r in fitted] == list(range(len(fitted))), "oldest-first, contiguous"
+    # a single oversized message still progresses rather than stalling the session
+    assert len(_fit_batch([{"id": 1, "content": "x" * 999_999}], 10000)) == 1
+
+
 async def test_pipeline_survives_llm_failure(mock_env):
     """A failing LLM must never lose captured turns — watermark stays put."""
     cfg, _, _ = mock_env

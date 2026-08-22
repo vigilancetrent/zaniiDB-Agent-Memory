@@ -92,9 +92,13 @@ superseded rows.
 ## Pipeline internals (when instrumenting or extending)
 
 - `pipeline.extractor.run_extraction(store, llm, embedder, cfg, session_key)` —
-  one batch (≤200 L0 rows): scene segmentation + typed extraction + priority
-  filter + semantic dedup (< 0.12 cosine) + supersede pass; advances the
-  watermark so rows are never re-processed (LLM failure leaves it untouched).
+  one batch (≤200 L0 rows **and** ≤ `pipeline_max_prompt_chars`, whichever binds
+  first; leftovers go next cycle): scene segmentation + typed extraction +
+  priority filter + semantic dedup (< 0.12 cosine) + supersede pass; advances the
+  watermark past what it processed so rows are never re-processed. **Never
+  advances on unparseable output** — `parse_extraction` returns `None` for
+  garbage/truncated text vs `[]` for "parsed, nothing to remember"; on `None` the
+  rows are kept and the next batch halves (3 strikes ⇒ skip + `log.error`).
 - `pipeline.supersede.resolve_conflicts` — same-type-only candidates ≤ 0.45
   cosine; verdicts: duplicate (drop NEW copy) / supersedes / distinct.
 - `pipeline.persona.run_persona`, `pipeline.scenes.maybe_condense_scene`,

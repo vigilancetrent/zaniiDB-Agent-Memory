@@ -95,13 +95,42 @@ def _fmt_ts(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
+# One pasted log or document must not dominate (or overflow) an extraction prompt.
+MAX_MESSAGE_CHARS = 8000
+# Rows per batch before the char budget trims further.
+BATCH_ROW_LIMIT = 200
+# Consecutive unparseable outputs before we skip the batch to unblock the session.
+MAX_PARSE_FAILURES = 3
+
+
+def _fit_batch(rows: list[dict[str, Any]], max_chars: int) -> list[dict[str, Any]]:
+    """Longest prefix of rows fitting the prompt char budget (always >= 1 row, so a
+    single oversized message still makes progress instead of stalling the session)."""
+    out: list[dict[str, Any]] = []
+    total = 0
+    for row in rows:
+        size = min(len(row["content"]), MAX_MESSAGE_CHARS) + 80  # + id/role/timestamp envelope
+        if out and total + size > max_chars:
+            break
+        out.append(row)
+        total += size
+    return out
+
+
 def build_extraction_prompt(
     new_messages: list[dict[str, Any]],
     background: list[dict[str, Any]],
     previous_scene: str,
 ) -> str:
     def fmt(rows: list[dict[str, Any]]) -> str:
-        return "\n\n".join(f"[{r['id']}] [{r['role']}] [{_fmt_ts(r['timestamp'])}]: {r['content']}" for r in rows)
+        def body(text: str) -> str:
+            if len(text) <= MAX_MESSAGE_CHARS:
+                return text
+            return text[:MAX_MESSAGE_CHARS] + f"\n… [truncated {len(text) - MAX_MESSAGE_CHARS} chars]"
+
+        return "\n\n".join(
+            f"[{r['id']}] [{r['role']}] [{_fmt_ts(r['timestamp'])}]: {body(r['content'])}" for r in rows
+        )
 
     bg = fmt(background) if background else "(none)"
     return f"""**All timestamps are UTC.**
@@ -117,18 +146,23 @@ def build_extraction_prompt(
 {fmt(new_messages)}"""
 
 
-def parse_extraction(text: str) -> list[dict[str, Any]]:
-    """Lenient parse: strip fences, locate the outermost JSON array, validate items."""
+def parse_extraction(text: str) -> list[dict[str, Any]] | None:
+    """Lenient parse: strip fences, locate the outermost JSON array, validate items.
+
+    Returns None when the output could not be parsed at all (garbage, or truncated
+    by a context overflow) — distinct from [] meaning "parsed fine, no scenes".
+    The caller must not advance the watermark on None, or those messages are lost.
+    """
     cleaned = re.sub(r"^```[a-z]*\s*|\s*```$", "", text.strip(), flags=re.MULTILINE)
     start, end = cleaned.find("["), cleaned.rfind("]")
     if start == -1 or end <= start:
-        return []
+        return None
     try:
         data = json.loads(cleaned[start : end + 1])
     except json.JSONDecodeError:
-        return []
+        return None
     if not isinstance(data, list):
-        return []
+        return None
     scenes = []
     for item in data:
         if not isinstance(item, dict) or not item.get("scene_name"):
@@ -166,13 +200,22 @@ async def run_extraction(
 ) -> int:
     """Extract L1 memories from un-processed L0 rows of one session.
 
-    Returns the number of memories inserted. Advances the watermark even when
-    nothing was extracted, so the same rows are never re-processed.
+    Returns the number of memories inserted. Advances the watermark past the rows
+    it processed (including a genuinely empty result), so they are never
+    re-processed — but never past rows whose extraction output failed to parse.
     """
     state = store.get_pipeline_state(session_key)
-    rows = store.get_l0_after(session_key, state["watermark"], limit=200)
+    fail_key = f"extract_fail:{session_key}"
+    failures = int(store.get_kv(fail_key) or 0)
+    # After a parse failure the usual cause is an over-long prompt, so halve the
+    # batch on each retry until it fits the backend's context.
+    row_limit = max(10, BATCH_ROW_LIMIT >> failures)
+    char_budget = max(4000, cfg.pipeline_max_prompt_chars >> failures)
+
+    rows = store.get_l0_after(session_key, state["watermark"], limit=row_limit)
     if not rows:
         return 0
+    rows = _fit_batch(rows, char_budget)  # leftovers are picked up next cycle
 
     background = store.get_l0_before(session_key, state["watermark"], limit=6)
     previous_scene = store.get_kv(f"scene:{session_key}") or ""
@@ -180,8 +223,25 @@ async def run_extraction(
 
     text = await llm.complete(prompt, system=EXTRACTION_SYSTEM_PROMPT, timeout=240)
     scenes = parse_extraction(text)
+    if scenes is None:
+        failures += 1
+        if failures < MAX_PARSE_FAILURES:
+            store.set_kv(fail_key, str(failures))
+            log.warning(
+                "Extraction output for %s was unparseable (attempt %d/%d) — %d messages kept "
+                "for a smaller retry batch", session_key, failures, MAX_PARSE_FAILURES, len(rows),
+            )
+            return 0  # watermark untouched: these rows must not be lost
+        log.error(
+            "Extraction failed to parse %d times for %s; skipping %d messages to unblock the "
+            "pipeline (raise ZANII_PIPELINE_MAX_PROMPT_CHARS or check the model's context limit)",
+            failures, session_key, len(rows),
+        )
+        scenes = []
+    if failures:
+        store.set_kv(fail_key, "0")
     if not scenes:
-        log.warning("Extraction for %s produced no parseable scenes", session_key)
+        log.info("Extraction for %s found nothing worth remembering", session_key)
 
     channel_by_id = {str(r["id"]): r.get("channel", "user") for r in rows}
     batch_channels = set(channel_by_id.values())

@@ -14,7 +14,16 @@
   it. If you see contradictory facts served, someone bypassed the store API.
 - **Treating recall as an exam.** Chat defaults inject 5 memories / 4k chars.
   For "answer a hard question from memory" tasks, widen per-instance:
-  `Settings(recall_max_results=20, recall_max_total_chars=8000)`.
+  `Settings(recall_max_results=20, recall_max_total_chars=8000)` — and raise
+  `recall_max_chars_per_memory` (default 600) too, or long memories arrive
+  truncated. Over-budget entries are skipped individually, never terminating the
+  list, so a long memory can't discard the shorter ones ranked behind it.
+- **Assuming a big local model fixes "extracted 0 memories".** That symptom is
+  usually context overflow: an oversized prompt returns unusable text. The batch
+  is char-budgeted (`pipeline_max_prompt_chars`, single messages capped at 8k)
+  and unparseable output now keeps the rows and retries smaller — but if
+  `log.error` says it skipped a batch after 3 tries, raise the budget or the
+  backend's context (e.g. `OLLAMA_CONTEXT_LENGTH`), don't just retry.
 - **Two processes, one SQLite file.** WAL allows it but the intended pattern is
   one gateway/MCP process per data dir; use the HTTP gateway for sharing.
 - **Inventing multi-tenancy inside one store.** One database/data-dir per

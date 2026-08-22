@@ -119,6 +119,8 @@ Everything has a default; the system runs with zero configuration. Set `ZANII_LL
 | `ZANII_RECALL_STRATEGY` | `hybrid` | `keyword` / `embedding` / `hybrid` |
 | `ZANII_RECALL_MAX_RESULTS` | `5` | Memories injected per recall |
 | `ZANII_RECALL_MAX_TOTAL_CHARS` | `4000` | Char budget for recalled memories |
+| `ZANII_RECALL_MAX_CHARS_PER_MEMORY` | `600` | Per-entry cap; longer memories are truncated, never dropped |
+| `ZANII_PIPELINE_MAX_PROMPT_CHARS` | `48000` | Char budget per extraction batch (keeps prompts inside the model's context) |
 | `ZANII_PIPELINE_EVERY_N_TURNS` | `5` | Extract memories every N turns |
 | `ZANII_PIPELINE_WARMUP` | `true` | New sessions extract at turn 1, doubling up to N |
 | `ZANII_PIPELINE_IDLE_TIMEOUT_S` | `600` | Flush pending turns after idle |

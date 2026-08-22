@@ -51,6 +51,26 @@ async def test_team_scope_injected_into_recall(cfg):
     await core.close()
 
 
+# ---- recall char budget: truncate the long one, keep the rest ----
+
+async def test_long_memory_is_truncated_not_allowed_to_drop_the_tail(cfg):
+    """A single over-long memory must not consume the whole budget or discard the
+    shorter, lower-ranked memories behind it."""
+    core = MemoryCore(cfg.model_copy(update={"recall_max_total_chars": 500, "recall_max_chars_per_memory": 200}))
+    await core.initialize()
+    core.store.insert_l1(MemoryRecord(content="The user deploys with kubernetes " + "x" * 5000))
+    core.store.insert_l1(MemoryRecord(content="The user deploys on Fridays"))
+    core.store.insert_l1(MemoryRecord(content="The user deploys via GitHub Actions"))
+
+    recall = await core.recall("deploys", "s1")
+
+    assert len(recall.memories) == 3, "a long entry must not discard the memories behind it"
+    assert "…" in recall.prepend_context, "the over-long entry should be truncated, not dropped"
+    assert "Fridays" in recall.prepend_context and "GitHub Actions" in recall.prepend_context
+    assert len(recall.prepend_context) <= 500 + 200  # budget + header
+    await core.close()
+
+
 # ---- chronological recall ordering ----
 
 async def test_chronological_recall_orders_oldest_first(cfg):

@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     recall_strategy: Literal["keyword", "embedding", "hybrid"] = "hybrid"
     recall_max_results: int = 5
     recall_max_total_chars: int = 4000
+    # Per-entry cap: one very long memory must not consume the whole budget.
+    # Over-long entries are truncated (not dropped), preserving score order.
+    recall_max_chars_per_memory: int = 600
     recall_timeout_s: float = 5.0
     # Present selected memories oldest->newest (selection stays relevance-ranked).
     # Off by default; not yet benchmark-validated in isolation.
@@ -54,6 +57,11 @@ class Settings(BaseSettings):
     pipeline_persona_every_n: int = 50
     pipeline_max_memories: int = 20
     pipeline_skills: bool = True  # distill SOP/skill docs after each persona regeneration
+    # Character budget for one extraction prompt. Caps how many L0 rows go into a
+    # single batch so a long conversation can't overflow the model's context (an
+    # overflowed prompt returns unparseable output). ~48k chars ~= 12k tokens,
+    # safe on small local models; raise it for large-context backends.
+    pipeline_max_prompt_chars: int = 48000
 
     # Full-text tokenization: "unicode61" (default) or "trigram" (CJK-friendly, SQLite;
     # queries need a contiguous substring of >= 3 characters). Applies at DB creation.

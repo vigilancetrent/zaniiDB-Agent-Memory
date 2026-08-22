@@ -41,12 +41,16 @@ async def perform_recall(
     lines = []
     total = 0
     for hit in hits:
-        line = f"- [{hit['type']}] {hit['content']}"
+        content = hit["content"]
+        cap = cfg.recall_max_chars_per_memory
+        if cap and len(content) > cap:
+            content = content[: cap - 1].rstrip() + "…"
+        line = f"- [{hit['type']}] {content}"
         if cfg.recall_max_total_chars and total + len(line) > cfg.recall_max_total_chars:
-            break
+            continue  # skip this one only — a long entry must not discard the shorter ones behind it
         lines.append(line)
         total += len(line)
-        memories.append({"content": hit["content"], "type": hit["type"], "score": hit["score"]})
+        memories.append({"content": content, "type": hit["type"], "score": hit["score"]})
 
     prepend = ""
     if lines:

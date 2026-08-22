@@ -24,7 +24,9 @@ def test_parse_extraction_handles_fences_and_garbage():
     assert scenes[0]["scene_name"] == "Helping a dev with Kafka"
     assert scenes[0]["memories"][0]["priority"] == 70
 
-    assert parse_extraction("no json here") == []
+    # None = unparseable (caller must keep the messages); [] = parsed, nothing to remember
+    assert parse_extraction("no json here") is None
+    assert parse_extraction('[{"scene_name": "s", "memories": [') is None  # truncated by context overflow
     assert parse_extraction("[]") == []
     # invalid type and missing content are dropped, scene kept
     scenes = parse_extraction(
