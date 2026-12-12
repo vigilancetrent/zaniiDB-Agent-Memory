@@ -20,9 +20,20 @@ payload, so business data never leaves the caller's systems.
 
 Written for **`@zanii/sdk` 0.6.0 or later** (`@zanii/runtime` 0.4.0, `@zanii/cli` 0.3.0) and
 **`zanii` 0.27.0 or later** (PyPI), released 2026-10-29 — but the **Regulator Hub** modules
-below need **`zanii` 0.28.0**, so `pip install "zanii>=0.28"` if a task touches those. Install
+below need **`zanii` 0.28.0**, so `pip install "zanii>=0.28"` if a task touches those; threat signatures in
+`zanii.status_feed` need **0.29.0**, and role CVs and league tables in `zanii.cv` need **0.31.0**. Install
 `npm i @zanii/sdk@^0.6.0` and `pip install "zanii>=0.27"`: under 0.x semver an existing `^0.5.x`
 range never picks up 0.6.
+
+Two later additions (2026-12-06) need newer packages, and both are opt-in:
+- **Post-quantum co-signatures** on version 1 records: `@zanii/pq` 0.6.0, `@zanii/sdk` 0.7.0 and
+  `zanii` 0.41.0 for receipts; `@zanii/pq` 0.8.0, `@zanii/sdk` 0.8.0 and `zanii` 0.43.0 for
+  interactions, delegation certificates and revocations. They work only against a log that has
+  them enabled. Recipes are in `reference/typescript.md` and `reference/python.md`.
+- **Version 2** (a separate, post-quantum native record format served at `/v2/...` beside
+  version 1): `@zanii/core` 0.6.0, `@zanii/sdk` 0.9.0, `zanii` 0.44.0. Read the Version 2
+  section of `reference/patterns.md` before writing any version 2 code.
+Everything else in this skill is version 1 and is unchanged by either.
 
 ## Which package to use
 
@@ -39,7 +50,7 @@ range never picks up 0.6.
 | **Trust UI** — client-side verifying React components | `@zanii/react` | *(JS only)* |
 
 More optional packages, all **published** (the npm registry has the per-package versions).
-Each one also ships in Python as `zanii.<name>` (`zanii` 0.28.0 for the Regulator Hub modules below, 0.27.0 for the rest; same bytes as TypeScript wherever it
+Each one also ships in Python as `zanii.<name>` (`zanii` 0.28.0 for the Regulator Hub modules below, 0.29.0 for threat signatures, 0.31.0 for role CVs, 0.41.0 for post-quantum co-signatures, 0.27.0 for the rest; same bytes as TypeScript wherever it
 signs or hashes); see `reference/ecosystem.md` for signatures:
 
 | Need | npm |
@@ -104,7 +115,7 @@ signs or hashes); see `reference/ecosystem.md` for signatures:
 | **Succession** — key rotation with signed continuity; compromise brackets the trusted window | `@zanii/succession` |
 | **SLA** — co-signed service terms; compliance computed from receipts, chain-proven complete | `@zanii/sla` |
 | **Constitution** — the agent's rules as signed policy; provable governance via `manifest_hash` | `@zanii/constitution` |
-| **Post-quantum** — hybrid Ed25519+ML-DSA dual-signing + anchored transition records | `@zanii/pq` |
+| **Post-quantum co-signatures** on receipts, interactions, certificates and thirteen packages' records, kept beside the record | `@zanii/pq` with `@zanii/sdk` `pqCosign` |
 | **Credential broker** — the agent never holds raw keys; receipt-or-nothing injection, fail-closed | `@zanii/broker` |
 | **W3C VC bridge** — genuine eddsa-jcs-2022 DataIntegrityProofs; verify anyone's did:key VC | `@zanii/vc` |
 | **KYB** — two-way owner↔domain legal-entity binding (who is legally on the hook) | `@zanii/kyb` |
@@ -233,5 +244,5 @@ assert fetch_and_verify_proof("https://ledger.zanii.agency", h,
 - `reference/typescript.md`: full TS: SDK, revocation, payload checks, journals, paged export, errors, runtime, MCP proxy, A2A.
 - `reference/python.md`: full Python equivalents (incl. `zanii.aio`, `zanii.errors`, `zanii.sql_journal`, `zanii.runtime`, `zanii.mcp_proxy`).
 - `reference/api.md`: the ledger HTTP API (accounts, keys, webhooks, proofs, revocations, paged export, read policies).
-- `reference/patterns.md`: common patterns (scope exit, journal ownership, paged verification, retries) and the mistakes models make.
+- `reference/patterns.md`: common patterns (scope exit, journal ownership, paged verification, retries), the mistakes models make, post-quantum co-signature ordering, and Version 2.
 - `reference/ecosystem.md`: how Certify, Blackbox and Underwrite relate to this release, and the optional packages (all published): `@zanii/{ai,webhooks,testing,monitor,react}`, the ten standalone (`cli,gateway,compliance,kms,witness,policy,otel,payments,embed,connectors`), the framework/privacy set (`langchain,openai-agents,retention,redact` + `zanii.crewai`), the standards-landing set (`a2a-directory,x402,erc8004`), the UAE-compliance set (`consent,admissibility,fta,walls`), `memory` (provable hash-chained agent memory), and the trust-boundary set (`kya,attest,swarm`; swarm has the on-ledger authority layer for `POST /v1/swarm`).

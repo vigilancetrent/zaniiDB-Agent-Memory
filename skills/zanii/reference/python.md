@@ -2,7 +2,9 @@
 
 Package (PyPI): `zanii` **0.27.0 or later** (`pip install "zanii>=0.27"`; Python 3.10+; `zanii.__version__`
 reports the installed version). The Regulator Hub submodules - `zanii.regulator`,
-`zanii.jurisdiction` and the rest listed below - need **0.28.0**: `pip install "zanii>=0.28"`. Submodules: `zanii.core` (pure verify), `zanii.runtime` (rails),
+`zanii.jurisdiction` and the rest listed below - need **0.28.0**: `pip install "zanii>=0.28"`. Threat signatures in
+`zanii.status_feed` need **0.29.0**; role CVs and league tables in `zanii.cv` (`create_role_roster`, `build_role_cv`,
+`firm_stats`, `league_table`) need **0.31.0**. Submodules: `zanii.core` (pure verify), `zanii.runtime` (rails),
 `zanii.aio` (asyncio client), `zanii.errors` (typed errors), `zanii.durable` / `zanii.sql_journal` /
 `zanii.journal_testkit` (receipt journals), `zanii.mcp_proxy` (needs `pip install "zanii[mcp]"`). Ships `py.typed`.
 Ecosystem modules (every optional npm package with a Python use, same bytes as TypeScript wherever
@@ -226,6 +228,25 @@ bridge = TwoWayBridge(zanii)
 # or run standalone over stdio:
 #   python -m zanii.mcp_proxy -- npx some-mcp-server   (env ZANII_SERVER / ZANII_IDENTITY / ZANII_API_KEY)
 ```
+
+## Post-quantum co-signatures (`zanii` 0.41.0 for receipts; 0.43.0 for `pq_cosign_body` and interactions, as shown)
+```python
+import os
+from zanii import ZaniiAgent
+from zanii.pq import pq_keypair_from_seed, enable_pq, pq_cosigner, pq_body_cosigner, verify_receipt_hybrid
+
+pq_pub, pq_seed = pq_keypair_from_seed(os.urandom(32))   # keep pq_seed as safe as the agent key
+agent = ZaniiAgent(server_url=url, agent_did=did, agent_private_key=key, delegation=[cert], api_key=api_key,
+                   pq_cosign=pq_cosigner(pq_seed), pq_cosign_body=pq_body_cosigner(did, pq_seed))
+enable_pq(agent, pq_public_key=pq_pub, ed_private_key=key, pq_secret_key=pq_seed)   # once
+receipt, h = agent.record("tool.run", payload)
+agent.flush()
+# verifier: fetch /v1/pq/cosignatures/{h}, then
+verify_receipt_hybrid(receipt, served["sig_pq"], served["binding"], policy="require")
+```
+ML-DSA uses `cryptography` when it ships ML-DSA, so no extra is needed for signing; `zanii[pq]` is still
+needed for hybrid sealing. Interactions: `a2a_finalize_pq` returns `(receipt, hash, pq)` and
+`submit_interaction(receipt, pq)` sends the co-signatures.
 
 ## Notes
 - `record()` syncs the chain head on first call, then batches; `wrap_tool` handles sync and async functions.

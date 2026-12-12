@@ -108,12 +108,22 @@
   fail with "was it recorded salted?". A PQ binding is public by design; the unsalted hash is the
   point. And never accept an Ed25519-only fallback where dual-signing was promised — `verifyDual`
   refuses it, so should any custom verifier.
+- **`@zanii/pq` co-signatures: keep them beside the record, never inside it.** A receipt's hash covers the
+  whole receipt and the next receipt chains on it, so adding a field breaks the chain. Send the co-signature
+  with the upload (`pqCosign` option) and read it back from the log. Order matters when a log requires
+  co-signatures: the owner binds first (an owner records its own `pq.transition` with a certificate it
+  issues to itself), then co-signs the agent's certificate, then the agent binds, then receipts flow.
+  An agent's first `pq.transition` is accepted without a co-signature; nothing else is.
+- **`verifyReceiptHybrid` defaults to `require`.** Pass `policy: 'accept'` when old receipts without a
+  co-signature must still pass. A wrong co-signature fails under both.
 - **`@zanii/broker`: the invariant is receipt-BEFORE-call, and it only works if the keys move.**
   The `record` function you inject MUST throw unless the receipt is durably accepted (record +
   flush + check the submit results — a fire-and-forget queue defeats the whole point). And the
   broker removes the agent's *need* for credentials; it cannot remove credentials the operator
   left in the agent's env — deploy it as a separate process AND delete the raw keys. Allow-list
-  entries are origins + path prefixes, required and non-empty; never grant `*`.
+  entries are origins + path prefixes, required and non-empty; never grant `*`. Confirm the receipt
+  **by its hash**: `SubmitResult` has `status` (`accepted` / `duplicate` / `rejected`), not `ok`, and
+  with concurrent calls one `flush()` can ship another call's receipt, so check for your own hash.
 - **`@zanii/vc`: bridge the format, never claim the trust model.** A VC from `toVC` proves what
   the Zanii credential proved — `verifyVC` checks the proof and (only with explicit `at`) the
   window; it does NOT check revocation or resolve the issuer's domain. Acceptance still needs
@@ -138,6 +148,11 @@
   `verifyCV` even warns when the list exceeds `summary.receipts`. A CV proves its entries are real, not
   that nothing was left out. And `verifyCV` is offline/structural — to verify the underlying history,
   follow `summary.audit_bundle` (`verifyAuditBundle`) or `resolveAndVerify`.
+- **Role CVs: never rank an incomplete CV.** `buildRoleCV` says `complete: false` (with `problems`) when an instance
+  is missing, a chain is broken or behind the Ledger head; rank only complete ones, and remember unknown outcomes
+  count against the success rate. Without outcome receipts there is no success rate to prove.
+- **Threat signatures are plain text.** Never turn a `contains:` signature into a regular expression, and never
+  publish one built from a customer's call arguments: candidates leave a firm as target patterns only.
 
 ## 0.6.0 / 0.27.0 patterns
 
@@ -250,3 +265,16 @@ plus `compromised_at`). The status read only covers what that log reports now.
 ## Wildcard scope semantics
 `scope_covers(scope, target)`: `*` covers all; `email.*` covers `email` and `email.<anything>`;
 otherwise exact match. Grant scopes deliberately and narrowly.
+
+## Version 2 (post-quantum native, released 2026-12-06: `@zanii/core` 0.6.0, `@zanii/sdk` 0.9.0, `zanii` 0.44.0)
+
+- **Version 2 is its own record format, not an upgrade in place.** `"v": 2` records, `sha384:` ids, `did:zanii:` identities that hold an ML-DSA-87 key and an SLH-DSA key. Import from `@zanii/core/v2`, `@zanii/sdk/v2`, or `zanii.v2`.
+- **A receipt has one ML-DSA-87 signature; the second family comes from its batch seal.** `flush()` signs one SLH-DSA seal per upload (about 1 s in TypeScript with `slhdsa-sha2-128s`). A receipt without an accepted seal is only lattice-protected; the SDKs re-seal accepted receipts when a batch has a rejection.
+- **Certificates are referenced by id.** Publish a certificate (`publishDelegation`) before an agent records under it. An owner registers its identity with `POST /v2/identities` directly; `ZaniiAgentV2` needs a delegation.
+- **`GET /v2/head` returns the next sequence number,** not the head's own.
+- **Proofs return 409 until a checkpoint covers the entry.** Checkpoints are signed on a schedule (default 60 s; about 3 s to sign).
+- **Never let the SLH-DSA-256s setting run in TypeScript.** It takes minutes; only the Python server signs checkpoints with it.
+- **Offline bundles use one layout in both languages:** `records`, `inclusion`, `batch_proofs` (spec section 10).
+- **`sealV2` / `openV2` are async** (WebCrypto), so they work in browsers.
+- **Production has version 2 on** at ledger.zanii.agency beside version 1. Same API keys; send v2 records to `/v2/...`.
+- **New helpers:** `@zanii/receipt-import` (log another vendor's receipt by digest), `@zanii/receipt-check` (CI Action that fails a PR when a tool call has no receipt), adapters `@zanii/llamaindex`, `@zanii/n8n`, `@zanii/claude-code-hook`, Python CrewAI, AutoGen, LlamaIndex, Google ADK. Keys export as JSON Web Keys (`toJwk`, `identityJwks`).

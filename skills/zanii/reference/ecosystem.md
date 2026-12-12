@@ -377,6 +377,17 @@ algorithm accountable. TS + Python parity.
   see: a `work` list longer than `summary.receipts`, a `skill` with no backing authority scope, a `revoked`
   subject. `buildCV`, `signCV`, `generateCV` (pull the ledger aggregate), `cvHash`, `summarize`.
   Cross-language: a Python-signed CV verifies in TS. Deps `@zanii/core` + `@zanii/a2a-directory`.
+- **Role CVs and league tables** (`@zanii/cv` 0.3.0, `zanii` 0.31.0): the record of a whole role, every running
+  copy, split by release, and whether that count is **complete**. `createRoleRoster({ role, releases, asOf }, firmKey)`
+  (the firm signs which instance DIDs run each release; anchor its hash as a receipt) and
+  `buildRoleCV({ roster, instances: { [did]: { receipts, head } }, since?, expectedOwner? })` → totals and per-release
+  `{ agents, active_agents, actions, incidents, outcomes: { succeeded, failed, unknown }, by_target }`, `complete`, and
+  `problems` (missing instance, broken chain, chain behind the Ledger head from `/v1/head/{did}`, DID not on the
+  roster, another agent's receipt). Actions are receipts outside `zanii.*`; incidents are `zanii.guard.decision`;
+  outcomes are `zanii.outcome.succeeded|failed|unknown` receipts (the Campus Enforcer writes one after each executed
+  call). `firmStats(firm, cvs)` sums them; `leagueTable(stats, { minFirms = 5 })` ranks incidents per 10k actions,
+  success rate (unknown outcomes count against it) and SLA compliance, each published only when at least `minFirms`
+  firms report it; ties share a rank. Python: `create_role_roster`, `build_role_cv`, `firm_stats`, `league_table`.
 
 ## Agent economy (published — npm · zanii Python)
 
@@ -453,6 +464,18 @@ algorithm accountable. TS + Python parity.
   dilithium-py; locked by `tests/pq_vector.json`). Hybrid encryption: `hybridSeal`/`hybrid_seal` (X25519 +
   ML-KEM-768, both directions interoperable; Python needs `zanii[pq]`). SLH-DSA is TypeScript-only. Limit: pre-migration receipts are **not re-signed**
   — their post-quantum protection is the anchored timestamp, not the signature.
+  **Co-signatures (`@zanii/pq` 0.6.0 and later, Python 0.41.0 and later; 0.8.0 and 0.43.0 for interactions and certificates):** a record keeps its Ed25519 signature and gets an
+  ML-DSA-65 signature stored beside it, so old verifiers and receipt chains are unchanged.
+  `pqCosignReceipt` / `verifyReceiptHybrid` (policy `off`, `accept`, `require`) for receipts;
+  `pqCosignObject` / `verifyCosignedObject` for any signed record; `pqCosignParty` / `verifyPartiesHybrid` when
+  several parties sign one body. `enablePq(agent, ...)` binds a PQ key, records it and publishes it in one call.
+  With `@zanii/sdk` 0.7.0 and later pass `pqCosign: pqCosigner(key)` so every upload carries a co-signature, and
+  from 0.8.0 `pqCosignBody: pqBodyCosigner(did, key)` for interactions. An owner co-signs a delegation
+  certificate once with `publishCertCosignature`. Python names are the snake_case forms in `zanii.pq`.
+  Thirteen packages have their own pair, for example `pqCosignConstitution` / `verifyConstitutionHybrid`:
+  constitution, credentials, cv, federation, identity-bridge, kyb, provenance, subject, escrow, insurance, sla,
+  succession and swarm. A log decides per deployment whether co-signatures are ignored, accepted or required;
+  a request without one behaves as before unless the log requires them.
 
 ## Custody, interop, legal identity (published — npm · zanii Python)
 
@@ -467,6 +490,9 @@ algorithm accountable. TS + Python parity.
   `@zanii/policy` gate that refuses pre-receipt. `createBroker({credentials, record, gate})` →
   `execute(req)`. Limits: isolation requires a **separate process**, and the operator must delete
   raw keys from the agent's env — the package removes the *need*, not the operator's choice.
+  The `record` you inject must confirm **its own** receipt: take `{ hash }` from `agent.record()`, find that hash in
+  `agent.flush()`'s results and require `status` `accepted` or `duplicate` (`SubmitResult` has no `ok` field; the
+  README example before 0.1.3 checked `r.ok` and so refused every call).
 - **`@zanii/vc`** / **`zanii.vc`** — the W3C Verifiable Credentials 2.0 bridge, not cosmetic:
   Zanii's did:key + Ed25519 + JCS **is** the W3C `eddsa-jcs-2022` cryptosuite, so `toVC` (a
   `credentials` credential re-issued by the same issuer key) and `cvToVC` (a self-issued AgentCV)
@@ -607,6 +633,12 @@ deadlines and secondary sources are flagged in the data.
   `feedSince`, `toAtom`, `toJsonFeed`, `anchorFeedHead` (pass to `agent.record()`). Events: `delegation.revoked`,
   `certificate.suspended|revoked|reinstated`, `incident.opened|closed`, `jurisdiction.issued|expired`. Proves who
   published what in which order, not that the events are true.
+  **Threat signatures** (0.2.0; `zanii` 0.29.0): `threat.signature` and `threat.retracted`, so a threat one member
+  blocked is refused by every member. `threatSignatureEvent({ match: 'target' | 'contains', value, reporter, label,
+  ts, evidence })`, `threatRetractionEvent({ ref, reporter, ts, evidence })`, `threatRefReasons(ref)`,
+  `activeThreatSignatures(entries)` (latest event per ref wins) and `matchThreat(signatures, { target, text })`.
+  `target:<scope pattern>` or `contains:<4 to 200 printable ASCII>`, matched ignoring ASCII case, as plain text, never a
+  regular expression. Verify the feed first; `activeThreatSignatures` does not check signatures.
 - **`@zanii/witness` 0.2.0**: C2SP `tlog-checkpoint` and `cosignature/v1` (`sthToCheckpoint`, `cosignCheckpoint`,
   `handleAddCheckpoint`, `verifyCheckpointQuorum`). The log's own signature rides as a `0xff zanii/sth/v1` note line, so
   a stock C2SP witness needs this handler.
@@ -621,7 +653,7 @@ nothing changes for them until each repo bumps deliberately and reruns its own t
 
 | Product | Pins today | Gains after moving to `@zanii/sdk` ^0.6.0 / `zanii>=0.27` |
 |---|---|---|
-| **Zanii Certify**: `@zanii/certify` 0.7.1, Python `zanii-certify` | library: `@zanii/core` ^0.5.6, `@zanii/credentials` ^0.1.2, `@zanii/redact` 0.1.3, `@zanii/blackbox` 0.23.0 (no direct SDK); its server pins `@zanii/sdk` 0.5.4, `@zanii/signerd` 0.1.3; Python `zanii[pq]>=0.26.2,<0.27` | typed error codes on SDK calls, proof checks that also confirm the payload, revocation submit/check from code; `credentials` 0.2.0, `redact` 0.2.0 and `signerd` 0.2.0 each need their own bump |
+| **Zanii Certify**: `@zanii/certify` 0.8.1, Python `zanii-certify` 0.7.2 | library (0.8.0 and later): `@zanii/core` 0.5.7, `@zanii/credentials` 0.2.0, `@zanii/redact` 0.2.0, `@zanii/pq` 0.5.0, `@zanii/witness` 0.2.1, `@zanii/blackbox` 0.23.3; its server pins `@zanii/sdk` 0.6.0, `@zanii/signerd` 0.2.0 | done in 0.8.0; full Certify usage lives in the `certify` skill in the Zanii Certify repo |
 | **Zanii Blackbox**: `@zanii/blackbox` 0.23.1, Python `zanii-blackbox` 0.23.1 | `@zanii/sdk` ^0.5.4, `@zanii/core` ^0.5.6; Python `zanii>=0.26.1,<0.27` | the same codes (`HTTP_ERROR`, `QUEUE_FULL`, `JOURNAL_*`) and payload check, plus SQL journals and paged verification of large exports |
 | **Zanii Underwrite**: `@zanii/underwrite` (repo 0.2.0), Python `zanii-underwrite` | `@zanii/core` 0.5.6 (exact), `@zanii/certify` 0.6.1, `@zanii/blackbox` 0.23.0; its hub app pins `@zanii/sdk` 0.5.4; Python `zanii[pq]==0.26.2` | the same, once its Certify and Blackbox dependencies move too |
 

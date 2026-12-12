@@ -41,7 +41,11 @@ context (system prompt / tool docs) and load `reference/*.md` on demand.
 
 The skill is written for the **published SDKs** released 2026-10-29: `@zanii/sdk` 0.6.0 or later
 (with `@zanii/core` ^0.5.6, `@zanii/runtime` 0.4.0, `@zanii/cli` 0.3.0) and `zanii` 0.27.0 or later
-— except the **Regulator Hub** modules, which need `zanii` **0.28.0** (same 2026-10-29 date).
+— except the **Regulator Hub** modules, which need `zanii` **0.28.0** (same 2026-10-29 date), threat
+signatures (`zanii` 0.29.0) and role CVs (`zanii` 0.31.0), both 2026-11-01. Two opt-in additions from
+2026-12-06 need newer packages: post-quantum co-signatures (`@zanii/pq` 0.6.0, `@zanii/sdk` 0.7.0,
+`zanii` 0.41.0 for receipts; `@zanii/pq` 0.8.0, `@zanii/sdk` 0.8.0, `zanii` 0.43.0 for interactions and
+certificates) and Version 2 (`@zanii/core` 0.6.0, `@zanii/sdk` 0.9.0, `zanii` 0.44.0).
 If the SDK API or the HTTP API changes, update `SKILL.md` and the matching `reference/*.md` in
 the same change: the whole value of a skill is that it's *correct*. Run each new snippet against a
 local log (the reference server or `services/log-server`), never the production ledger.

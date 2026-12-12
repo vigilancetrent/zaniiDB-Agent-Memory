@@ -214,3 +214,21 @@ Two agents from different orgs co-sign one neutral receipt (`POST /v1/interactio
 `initiator.a2aDraft(...)` -> `responder.a2aAccept(draft)` -> `initiator.a2aFinalize(accepted)` (or
 `a2aFinalizeAsync` with a signer) -> `initiator.submitInteraction(receipt)`. Low level: `@zanii/core`
 `buildA2ABody` / `signA2ABody` / `assembleA2AReceipt` / `verifyA2AReceipt`. Journal mode refuses A2A.
+
+## Post-quantum co-signatures (`@zanii/pq` 0.6.0 and `@zanii/sdk` 0.7.0 for receipts; 0.8.0 of both for `pqCosignBody` and interactions, as shown)
+```ts
+import { ZaniiAgent } from '@zanii/sdk';
+import { generatePqKeypair, enablePq, pqCosigner, pqBodyCosigner, verifyReceiptHybrid } from '@zanii/pq';
+
+const pq = generatePqKeypair();                      // keep pq.secretKey as safe as the agent key
+const agent = new ZaniiAgent({ serverUrl, agentDid, agentPrivateKey, delegation, apiKey,
+  pqCosign: pqCosigner(pq.secretKey),               // every upload carries a co-signature
+  pqCosignBody: pqBodyCosigner(agentDid, pq.secretKey) }); // interactions too
+const { binding } = await enablePq(agent, { serverUrl, apiKey, edSigner: agentPrivateKey, pq }); // once
+const { receipt } = await agent.record({ target: 'tool.run', payload });
+
+// a verifier: both signatures or it fails ('accept' lets receipts without one pass)
+const served = await (await fetch(`${serverUrl}/v1/pq/cosignatures/${hash}`)).json();
+verifyReceiptHybrid(receipt, { sigPq: served.sig_pq, binding: served.binding, policy: 'require' });
+```
+Works only against a log that has co-signatures enabled. Without the two options the agent behaves as before.

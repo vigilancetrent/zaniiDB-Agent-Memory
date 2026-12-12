@@ -42,7 +42,7 @@ Prefer the SDKs for anything that builds/verifies proofs; use raw HTTP for accou
 - `GET /v1/sth` → `{v,log_id,size,root,ts,sig}` (signed tree head).
 - `GET /v1/proof/{hash}` → `{receipt,hash,index,proof:[…],sth}` (verify offline).
 - `GET /v1/consistency?first={size}` → `{first,first_root,second,second_root,proof}` (append-only proof).
-- `GET /v1/head/{did}` → `{head}` · `GET /v1/recent?limit=20` · `GET /v1/agents`.
+- `GET /v1/head/{did}` → `{head}` · `GET /v1/recent?limit=20&offset=0&agent=<did>` (newest first, max 500; `agent` optional, echoed back as `filter`: no `filter` key means the server ignored it, so treat the page as unfiltered; `org` is not a filter) · `GET /v1/agents`.
 - `GET /v1/reputation/{did}` → `{receipts,a2a_interactions,distinct_counterparties,first_ts,last_ts,revoked,fully_anchored,…}`.
 - `GET /v1/subjects/{tag}?limit=10000` → `{subject_tag,count,receipts:[{receipt,hash,index}],first_ts,last_ts,truncated?,sth}`.
   The **per-subject slice**: every receipt stamped with that `subject_tag`. **Public** — the log is
@@ -65,6 +65,17 @@ Prefer the SDKs for anything that builds/verifies proofs; use raw HTTP for accou
 `/verify/{hash}` (proof page + QR), `/agent/{did}` (shareable profile), `/badge/{did}.svg`,
 `/qr/{hash}.svg`, `/dashboard` (live console).
 
+## Post-quantum co-signatures (when the log enables them)
+A log runs with a policy: off, `accept` (optional, a wrong one is rejected) or `require`.
+- `POST /v1/pq/bindings` `{binding, transition}`: publish an agent's or owner's PQ key binding. `transition` is the hash of its recorded `pq.transition` receipt. `GET /v1/pq/bindings/{did}` reads it.
+- `POST /v1/receipts` also takes `pq: {"<receipt hash>": "mldsa65:..."}`. `GET /v1/pq/cosignatures/{hash}` reads one back.
+- `POST /v1/interactions` and `POST /v1/swarm` take `pq: {"<signer did>": "mldsa65:..."}`, one per signer. Read with `GET /v1/pq/cosignatures/{hash}?signer=<did>`.
+- `POST /v1/pq/certs` `{cert, sig_pq}`: the issuer's co-signature on a delegation certificate, published once. `GET /v1/pq/certs/{cert hash}`.
+- `POST /v1/revocations` takes `pq: {"<issuer did>": "mldsa65:..."}`.
+- `GET /v1/sth/pq`: the tree head with the log's ML-DSA signature, when the log has a PQ key. 404 otherwise.
+- `POST /v1/account/pq-policy` (admin key) `{policy}`: an organisation can tighten the policy for its own keys.
+Use the SDK helpers instead of building these by hand: `enablePq`, `pqCosigner`, `pqBodyCosigner`, `publishCertCosignature`.
+
 ## Data shapes
 - **Receipt**: `{v,agent_id,delegation:[Cert],action,target,payload_hash,ts,prev,sig}` — `payload_hash` is a **salted** hash (`sha256(nonce‖payload)`, nonce off-log); the payload never leaves your systems. Optional provenance fields when set: `runtime_hash`, `model_id`, `manifest_hash` (covered by the signature).
 - **Cert**: `{v,issuer,subject,scopes,exp,sig}`.
@@ -76,3 +87,6 @@ Prefer the SDKs for anything that builds/verifies proofs; use raw HTTP for accou
 rejected can come back as `422` with the same `results` body. The SDKs surface non-success answers as
 `ZaniiHttpError` (`code: HTTP_ERROR`, `status`, `serverCode` / `server_code` when the body carries an
 UPPER_SNAKE code) and refuse success-looking bodies that do not answer the request (`INVALID_RESPONSE`).
+
+## Version 2 routes (when the log runs `ZANII_V2=1`)
+`POST /v2/bridge` (admin), `POST /v2/identities`, `GET /v2/identities/{did}`, `POST /v2/delegations`, `GET /v2/delegations/{id}`, `POST /v2/revocations`, `POST /v2/receipts {receipts, seal}`, `POST /v2/seals`, `POST /v2/interactions`, `POST /v2/swarm`, `POST /v2/gaps`, `GET /v2/head/{did}`, `GET /v2/checkpoint`, `GET /v2/proof/{id}`, `GET /v2/consistency`, `GET /v2/bridge`, `GET /v2/export/{did}`, `GET /v2/verify/{id}`. Details: `docs/API.md` section 7b; migration: `docs/MIGRATION-V1-TO-V2.md`.
