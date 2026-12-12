@@ -229,7 +229,8 @@ async def run_extraction(
             store.set_kv(fail_key, str(failures))
             log.warning(
                 "Extraction output for %s was unparseable (attempt %d/%d) — %d messages kept "
-                "for a smaller retry batch", session_key, failures, MAX_PARSE_FAILURES, len(rows),
+                "for a smaller retry batch; reply starts %r and ends %r", session_key, failures,
+                MAX_PARSE_FAILURES, len(rows), text[:200], text[-200:],
             )
             return 0  # watermark untouched: these rows must not be lost
         log.error(
