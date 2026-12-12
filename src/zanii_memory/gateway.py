@@ -9,11 +9,13 @@
     POST /seed                   {memories[]}
 
 Bearer auth is enforced on everything except /health when
-ZANII_GATEWAY_API_KEY is set. CORS headers are emitted only for origins in
+ZANII_GATEWAY_API_KEY is set. With ZANII_GATEWAY_MEMBERS=name:key,... each
+member gets an isolated store and team-scope memories go to one shared store. CORS headers are emitted only for origins in
 ZANII_CORS_ORIGINS (empty default = none).
 """
 from __future__ import annotations
 
+import asyncio
 import hmac
 import time
 from contextlib import asynccontextmanager
@@ -84,14 +86,31 @@ class OffloadRequest(BaseModel):
 
 def create_app(config: Settings | None = None) -> FastAPI:
     cfg = config or Settings()
-    core = MemoryCore(cfg)
+    members = cfg.member_keys
+    if members and cfg.database_url:
+        raise ValueError("ZANII_GATEWAY_MEMBERS needs the SQLite backend; per-member Postgres is not supported yet")
+    team = MemoryCore(cfg.for_member("team")) if members else None
+    default_core = team or MemoryCore(cfg)
+    cores: dict[str, MemoryCore] = {}
+    cores_lock = asyncio.Lock()
     start_time = time.time()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        await core.initialize()
+        await default_core.initialize()
         yield
-        await core.close()
+        for c in cores.values():
+            await c.close()
+        await default_core.close()
+
+    async def core_for(name: str) -> MemoryCore:
+        async with cores_lock:
+            if name not in cores:
+                c = MemoryCore(cfg.for_member(name))
+                c.team = team
+                await c.initialize()
+                cores[name] = c
+            return cores[name]
 
     app = FastAPI(title="ZaniiDB Agent Memory", version=__version__, lifespan=lifespan)
 
@@ -103,28 +122,35 @@ def create_app(config: Settings | None = None) -> FastAPI:
             allow_headers=["Content-Type", "Authorization"],
         )
 
-    async def require_auth(request: Request) -> None:
-        if not cfg.gateway_api_key:
-            return
+    def bearer(request: Request) -> str:
         header = request.headers.get("authorization", "")
         token = header[len("Bearer "):].strip() if header.startswith("Bearer ") else ""
         # ?token= fallback lets the browser dashboard authenticate without headers.
-        token = token or request.query_params.get("token", "")
-        if not token or not hmac.compare_digest(token, cfg.gateway_api_key):
+        return token or request.query_params.get("token", "")
+
+    async def member_core(request: Request) -> MemoryCore:
+        token = bearer(request)
+        if members:
+            name = next((n for n, k in members.items() if token and hmac.compare_digest(token, k)), None)
+            if name is None:
+                raise HTTPException(status_code=401, detail="Unauthorized: missing or invalid token")
+            return await core_for(name)
+        if cfg.gateway_api_key and not (token and hmac.compare_digest(token, cfg.gateway_api_key)):
             raise HTTPException(status_code=401, detail="Unauthorized: missing or invalid token")
+        return default_core
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
-        ready = core.store is not None
+        ready = default_core.store is not None
         return {
             "status": "ok" if ready else "degraded",
             "version": __version__,
             "uptime": int(time.time() - start_time),
-            **(core.stats() if ready else {}),
+            **(default_core.stats() if ready and not members else {}),
         }
 
-    @app.post("/recall", dependencies=[Depends(require_auth)])
-    async def recall(body: RecallRequest) -> dict[str, Any]:
+    @app.post("/recall")
+    async def recall(body: RecallRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         result = await core.recall(body.query, body.session_key)
         return {
             "prepend_context": result.prepend_context,
@@ -134,12 +160,12 @@ def create_app(config: Settings | None = None) -> FastAPI:
             "memories": result.memories,
         }
 
-    @app.post("/capture", dependencies=[Depends(require_auth)])
-    async def capture(body: CaptureRequest) -> dict[str, Any]:
+    @app.post("/capture")
+    async def capture(body: CaptureRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         return await core.capture(body.session_key, body.messages, body.session_id)
 
-    @app.post("/search/memories", dependencies=[Depends(require_auth)])
-    async def search_memories(body: MemorySearchRequest) -> dict[str, Any]:
+    @app.post("/search/memories")
+    async def search_memories(body: MemorySearchRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         hits = await core.search_memories(
             body.query,
             limit=body.limit,
@@ -162,8 +188,8 @@ def create_app(config: Settings | None = None) -> FastAPI:
             ]
         }
 
-    @app.post("/search/conversations", dependencies=[Depends(require_auth)])
-    async def search_conversations(body: ConversationSearchRequest) -> dict[str, Any]:
+    @app.post("/search/conversations")
+    async def search_conversations(body: ConversationSearchRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         hits = await core.search_conversations(body.query, limit=body.limit, session_key=body.session_key)
         return {
             "results": [
@@ -178,68 +204,68 @@ def create_app(config: Settings | None = None) -> FastAPI:
             ]
         }
 
-    @app.post("/session/end", dependencies=[Depends(require_auth)])
-    async def session_end(body: SessionEndRequest) -> dict[str, Any]:
+    @app.post("/session/end")
+    async def session_end(body: SessionEndRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         await core.end_session(body.session_key)
         return {"status": "flushed"}
 
-    @app.post("/seed", dependencies=[Depends(require_auth)])
-    async def seed(body: SeedRequest) -> dict[str, Any]:
+    @app.post("/seed")
+    async def seed(body: SeedRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         inserted = await core.seed(body.memories)
         return {"inserted": inserted}
 
-    @app.post("/offload", dependencies=[Depends(require_auth)])
-    async def offload(body: OffloadRequest) -> dict[str, Any]:
+    @app.post("/offload")
+    async def offload(body: OffloadRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         return await core.offload(body.session_key, body.content, body.label)
 
-    @app.get("/offload/{node_id}", dependencies=[Depends(require_auth)])
-    async def retrieve_ref(node_id: str) -> dict[str, Any]:
+    @app.get("/offload/{node_id}")
+    async def retrieve_ref(node_id: str, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         content = await core.retrieve_ref(node_id)
         if content is None:
             raise HTTPException(status_code=404, detail=f"Unknown node_id: {node_id}")
         return {"node_id": node_id, "content": content}
 
-    @app.get("/canvas/{session_key}", dependencies=[Depends(require_auth)])
-    async def canvas(session_key: str) -> dict[str, Any]:
+    @app.get("/canvas/{session_key}")
+    async def canvas(session_key: str, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         return {"session_key": session_key, "mermaid": await core.get_canvas(session_key)}
 
-    @app.post("/export", dependencies=[Depends(require_auth)])
-    async def export_memory() -> dict[str, Any]:
+    @app.post("/export")
+    async def export_memory(core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         return await core.export_memory()
 
-    @app.post("/import", dependencies=[Depends(require_auth)])
-    async def import_memory(body: dict[str, Any]) -> dict[str, Any]:
+    @app.post("/import")
+    async def import_memory(body: dict[str, Any], core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         try:
             return await core.import_memory(body)
         except ValueError as err:
             raise HTTPException(status_code=400, detail=str(err))
 
-    @app.post("/consolidate", dependencies=[Depends(require_auth)])
-    async def consolidate() -> dict[str, Any]:
+    @app.post("/consolidate")
+    async def consolidate(core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         return await core.consolidate()
 
-    @app.get("/quarantine", dependencies=[Depends(require_auth)])
-    async def quarantine_list(limit: int = 100) -> dict[str, Any]:
+    @app.get("/quarantine")
+    async def quarantine_list(limit: int = 100, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         return {"entries": core.list_quarantine(min(max(limit, 1), 1000))}
 
-    @app.post("/quarantine/release", dependencies=[Depends(require_auth)])
-    async def quarantine_release(body: dict[str, Any]) -> dict[str, Any]:
+    @app.post("/quarantine/release")
+    async def quarantine_release(body: dict[str, Any], core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         return {"released": await core.release_quarantined(list(body.get("ids", [])))}
 
-    @app.post("/quarantine/reject", dependencies=[Depends(require_auth)])
-    async def quarantine_reject(body: dict[str, Any]) -> dict[str, Any]:
+    @app.post("/quarantine/reject")
+    async def quarantine_reject(body: dict[str, Any], core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         return {"rejected": await core.reject_quarantined(list(body.get("ids", [])))}
 
-    @app.get("/audit", dependencies=[Depends(require_auth)])
-    async def audit(limit: int = 100) -> dict[str, Any]:
+    @app.get("/audit")
+    async def audit(limit: int = 100, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         return {"entries": core.audit_log(min(max(limit, 1), 1000))}
 
-    @app.get("/dashboard", dependencies=[Depends(require_auth)], response_class=HTMLResponse)
-    async def dashboard() -> str:
+    @app.get("/dashboard", response_class=HTMLResponse)
+    async def dashboard(core: MemoryCore = Depends(member_core)) -> str:
         return DASHBOARD_HTML
 
-    @app.get("/api/overview", dependencies=[Depends(require_auth)])
-    async def overview() -> dict[str, Any]:
+    @app.get("/api/overview")
+    async def overview(core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         assert core.store is not None
         recent = core.store.get_l1_filtered(limit=25)
         persona = (

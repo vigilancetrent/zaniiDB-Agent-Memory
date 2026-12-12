@@ -41,6 +41,7 @@ class MemoryCore:
         self.store: MemoryStore | None = None
         self.scheduler: PipelineScheduler | None = None
         self.offloader = Offloader(self.cfg)
+        self.team: MemoryCore | None = None
 
     async def initialize(self) -> None:
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -100,7 +101,8 @@ class MemoryCore:
     async def recall(self, query: str, session_key: str) -> RecallResult:
         assert self.store, "call initialize() first"
         self._audit("recall", f"{session_key}: {query[:200]}")
-        return await perform_recall(self.store, self.embedder, self.cfg, query, session_key)
+        team_store = self.team.store if self.team else None
+        return await perform_recall(self.store, self.embedder, self.cfg, query, session_key, team_store)
 
     # ============================
     # Search tools
@@ -118,7 +120,11 @@ class MemoryCore:
         assert self.store, "call initialize() first"
         self._audit("search_memories", query[:200])
         embedding = await query_embedding(self.embedder, self.cfg, query)
-        return self.store.hybrid_search_l1(query, embedding, limit=limit, type=type, since=since, until=until)
+        hits = self.store.hybrid_search_l1(query, embedding, limit=limit, type=type, since=since, until=until)
+        if self.team and self.team.store:
+            hits += self.team.store.hybrid_search_l1(query, embedding, limit=limit, type=type, since=since, until=until)
+            hits = sorted(hits, key=lambda h: h["score"], reverse=True)[:limit]
+        return hits
 
     async def search_conversations(
         self, query: str, limit: int = 10, session_key: str | None = None
@@ -139,6 +145,11 @@ class MemoryCore:
         """Directly insert L1 memories (SOPs, facts) without the LLM pipeline."""
         assert self.store, "call initialize() first"
         inserted = 0
+        if self.team:
+            shared = [m for m in memories if m.get("scope") == "team"]
+            memories = [m for m in memories if m.get("scope") != "team"]
+            if shared:
+                inserted += await self.team.seed(shared)
         for mem in memories:
             content = str(mem.get("content", "")).strip()
             if not content or self.store.l1_content_exists(content):
@@ -303,8 +314,8 @@ class MemoryCore:
                 superseded_links.append((record.id, str(row["superseded_by"])))
             l1_inserted += 1
         # restore conflict-resolution state — superseded memories must not resurrect
-        for old_id, new_id in superseded_links:
-            self.store.mark_superseded([old_id], new_id)
+        for old_id, successor_id in superseded_links:
+            self.store.mark_superseded([old_id], successor_id)
 
         l0_inserted = 0
         for row in data.get("l0_conversations", []):

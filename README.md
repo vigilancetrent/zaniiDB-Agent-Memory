@@ -135,6 +135,7 @@ Everything has a default; the system runs with zero configuration. Set `ZANII_LL
 | `ZANII_LLM_CACHE_PATH` | — | Exact-request LLM/embedding response cache (SQLite); identical requests replay free. The benchmark enables it automatically |
 | `ZANII_GATEWAY_HOST` / `_PORT` | `127.0.0.1:8520` | Gateway bind |
 | `ZANII_GATEWAY_API_KEY` | — | When set, all routes except `/health` require `Authorization: Bearer <key>` |
+| `ZANII_GATEWAY_MEMBERS` | — | `name:key,name:key` for a shared gateway. Each member gets an isolated store; `team` memories are shared. Replaces `ZANII_GATEWAY_API_KEY`. SQLite only |
 | `ZANII_CORS_ORIGINS` | — | Comma-separated CORS allow-list (empty = none) |
 
 A `.env` file in the working directory is also read.
@@ -316,6 +317,20 @@ zanii-memory seed team_sops.json   # entries: {"content": ..., "scope": "team"}
 ```
 
 The MCP `save_memory` tool takes the same `scope` parameter.
+
+### Shared gateway with several people
+
+One gateway can serve a whole team without mixing up personal memory. Give each member a key:
+
+```bash
+ZANII_GATEWAY_MEMBERS="alice:<key-16+-chars>,bob:<key-16+-chars>" zanii-memory serve
+```
+
+- Each member's conversations, memories, persona, scenes, skills, audit log and quarantine live in their own store under `<data_dir>/members/<name>`. Nobody can read another member's personal memory.
+- Memories saved with `scope: "team"` go to one shared store under `<data_dir>/team`. Every member's recall and memory search includes them.
+- Any member can add team memory. Member names are `a-z`, `0-9`, `_` and `-`; `team` is reserved.
+- `/health` does not report memory counts in this mode.
+- This mode needs the SQLite backend for now.
 
 ## Skills (SOPs distilled from memory)
 

@@ -24,7 +24,12 @@ async def query_embedding(embedder: EmbeddingClient, cfg: Settings, query: str) 
 
 
 async def perform_recall(
-    store: MemoryStore, embedder: EmbeddingClient, cfg: Settings, query: str, session_key: str
+    store: MemoryStore,
+    embedder: EmbeddingClient,
+    cfg: Settings,
+    query: str,
+    session_key: str,
+    team_store: MemoryStore | None = None,
 ) -> RecallResult:
     embedding = await query_embedding(embedder, cfg, query)
     if cfg.recall_strategy == "embedding" and embedding is not None:
@@ -64,7 +69,7 @@ async def perform_recall(
         persona = cfg.persona_path.read_text(encoding="utf-8").strip()
         if persona:
             system_parts.append(f"## User persona (long-term memory)\n\n{persona}")
-    team_rows = store.get_l1_filtered(scope="team", limit=10)
+    team_rows = (team_store or store).get_l1_filtered(scope="team", limit=10)
     if team_rows:
         team_lines = "\n".join(f"- [{r['type']}] {r['content']}" for r in team_rows)
         system_parts.append(f"## Team knowledge (shared org memory)\n\n{team_lines}")

@@ -2,11 +2,15 @@
 no LLM/embedding keys -> L0 capture + keyword-only recall still work."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+_MEMBER_NAME = re.compile(r"[a-z0-9_-]{1,64}")
 
 
 class Settings(BaseSettings):
@@ -109,7 +113,26 @@ class Settings(BaseSettings):
     gateway_host: str = "127.0.0.1"
     gateway_port: int = 8520
     gateway_api_key: str = ""
+    gateway_members: str = ""
     cors_origins: str = ""  # comma-separated allow-list; empty = no CORS headers
+
+    @property
+    def member_keys(self) -> dict[str, str]:
+        members: dict[str, str] = {}
+        for entry in self.gateway_members.split(","):
+            if not entry.strip():
+                continue
+            name, sep, key = entry.strip().partition(":")
+            if not sep or not _MEMBER_NAME.fullmatch(name) or name == "team" or len(key) < 16:
+                raise ValueError("ZANII_GATEWAY_MEMBERS entries must be name:key, name [a-z0-9_-]{1,64} not 'team', key 16+ chars")
+            if name in members or key in members.values():
+                raise ValueError(f"ZANII_GATEWAY_MEMBERS has a duplicate name or key for {name!r}")
+            members[name] = key
+        return members
+
+    def for_member(self, name: str) -> Settings:
+        sub = "team" if name == "team" else f"members/{name}"
+        return self.model_copy(update={"data_dir": self.data_dir / sub})
 
     @property
     def resolved_llm_base_url(self) -> str:
