@@ -86,6 +86,7 @@ class SeedRequest(BaseModel):
 class ForgetRequest(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=500)
     cascade: bool = True
+    sources: bool = True
 
 
 class UpdateRequest(BaseModel):
@@ -261,7 +262,7 @@ def create_app(config: Settings | None = None) -> FastAPI:
 
     @app.post("/memories/forget")
     async def forget(body: ForgetRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
-        return await core.forget(body.ids, cascade=body.cascade)
+        return await core.forget(body.ids, cascade=body.cascade, sources=body.sources)
 
     @app.post("/memories/update")
     async def update(body: UpdateRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:

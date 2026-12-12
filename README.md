@@ -137,7 +137,7 @@ Everything has a default; the system runs with zero configuration. Set `ZANII_LL
 | `ZANII_GATEWAY_API_KEY` | — | When set, all routes except `/health` require `Authorization: Bearer <key>` |
 | `ZANII_GATEWAY_MEMBERS` | none | `name:key,name:key` for a shared gateway. Each member gets an isolated store; `team` memories are shared. Replaces `ZANII_GATEWAY_API_KEY`. SQLite only |
 | `ZANII_GATEWAY_TEAM_ADMINS` | none | Members who may review held team memory |
-| `ZANII_TEAM_WRITE_REVIEW` | `false` | Hold every team write for admin review |
+| `ZANII_TEAM_WRITE_REVIEW` | `true` | Hold every team write for admin review |
 | `ZANII_RECALL_FLAG_CONFLICTS` | `true` | Mark conflicting memories in recall |
 | `ZANII_CORS_ORIGINS` | — | Comma-separated CORS allow-list (empty = none) |
 
@@ -234,7 +234,7 @@ The server runs over stdio and shares the same `ZANII_*` configuration and data 
 
 <p align="center"><img src="assets/dashboard-light.png" alt="ZaniiDB dashboard: stat tiles, memory search, type-chipped memories, audit trail, persona" width="860" /></p>
 
-`zanii-memory serve`, then open **http://127.0.0.1:8520/dashboard** — live stats, memory search, recent memories, persona, scenes, skills, and the audit trail on one page. When `ZANII_GATEWAY_API_KEY` is set, append `?token=<key>`.
+`zanii-memory serve`, then open **http://127.0.0.1:8520/dashboard** — live stats, memory search, recent memories, persona, scenes, skills, and the audit trail on one page. When `ZANII_GATEWAY_API_KEY` is set, append `?token=<key>` (accepted only on the dashboard pages).
 
 ## Benchmark
 
@@ -341,7 +341,7 @@ ZANII_GATEWAY_MEMBERS="alice:<key-16+-chars>,bob:<key-16+-chars>" zanii-memory s
 
 - Each member's conversations, memories, persona, scenes, skills, audit log and quarantine live in their own store under `<data_dir>/members/<name>`. Nobody can read another member's personal memory.
 - Memories saved with `scope: "team"` go to one shared store under `<data_dir>/team`. Every member's recall and memory search includes them.
-- Any member can add team memory. Member names are `a-z`, `0-9`, `_` and `-`; `team` is reserved.
+- Any member can propose team memory; it waits for a team admin unless review is turned off. Member names are `a-z`, `0-9`, `_` and `-`; `team` is reserved.
 - `/health` does not report memory counts in this mode.
 - This mode needs the SQLite backend for now.
 
@@ -357,15 +357,15 @@ Tools to correct, trace and undo what the agent remembers. All of them work over
 | What was true on a date | `POST /search/as-of {as_of, query?}` | |
 | Undo everything learned after a date | `POST /rollback {as_of, apply?}` | |
 
-- **Forget** deletes the memory, its vector and its older versions, removes its lines from scene files, and records a ledger receipt with only a SHA-256 of the text. The reply lists files where the text may still appear in other words, such as `persona.md`.
+- **Forget** deletes the memory, its vector, its older versions and the conversation messages it was learned from (`"sources": false` keeps them), removes its lines from scene files, and records a ledger receipt with only a SHA-256 of the text. The reply lists files where the fact may still appear in other words, such as `persona.md`. Earlier ledger entries (the local `ledger_entries.jsonl`) are an append-only record and are not rewritten.
 - **Update** stores the new text and keeps the old one as history. New text that looks like an injection is held for review instead.
 - **Explain** shows status, the conversation lines that produced the memory and their channels, what it replaced, the author for team memory, conflicts, and when recall last used it.
 - **Rollback** is a dry run unless `apply` is true. Applying it moves memories learned after the date to quarantine (reversible) and restores what they replaced.
-- **Conflicts:** when two memories cannot both be true and nothing says which is newer, recall marks them and asks the agent to check with the user (`ZANII_RECALL_FLAG_CONFLICTS`, on by default). Needs embeddings.
+- **Conflicts:** when two memories cannot both be true and nothing says which is newer, recall marks them and asks the agent to check with the user (`ZANII_RECALL_FLAG_CONFLICTS`, on by default). Conflict and update detection use vector neighbours when embeddings are set and keyword matches otherwise.
 - **Safer merges:** with an LLM configured, consolidation only merges a near-duplicate after the LLM confirms the kept text states every fact of the dropped one. If the check fails, both are kept.
 - **Use-aware decay:** episodic retention counts from the last time recall used a memory, so memories in active use are not decayed.
 
-Team memory on a shared gateway: team writes go through the firewall screen, `ZANII_TEAM_WRITE_REVIEW=true` holds every team write for review, and `ZANII_GATEWAY_TEAM_ADMINS=alice,bob` names who may review them (`GET /quarantine?team=true`, and `"team": true` on release and reject). Team memory can be updated or forgotten by its author or a team admin.
+Team memory on a shared gateway: team writes and team updates go through the firewall screen and are held for review by default (`ZANII_TEAM_WRITE_REVIEW=false` lets clean writes through), and `ZANII_GATEWAY_TEAM_ADMINS=alice,bob` names who may review them (`GET /quarantine?team=true`, and `"team": true` on release and reject). Team memory can be updated or forgotten by its author or a team admin.
 
 ## Skills (SOPs distilled from memory)
 

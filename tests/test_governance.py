@@ -322,3 +322,12 @@ async def test_drift_check_batches_large_pair_lists(core):
 def test_firewall_catches_obfuscated_injections(text):
     from zanii_memory.firewall import heuristic_screen
     assert heuristic_screen(text)
+
+
+def test_forget_route_can_keep_source_messages(cfg):
+    with TestClient(create_app(cfg)) as client:
+        client.post("/capture", json={"session_key": "s", "messages": [{"role": "user", "content": "my locker code is 4471"}]})
+        client.post("/seed", json={"memories": [{"content": "The user's locker code is 4471"}]})
+        mem = client.post("/search/memories", json={"query": "locker"}).json()["results"][0]
+        result = client.post("/memories/forget", json={"ids": [mem["id"]], "sources": False}).json()
+        assert result["deleted"] == 1 and result["source_messages_deleted"] == 0
