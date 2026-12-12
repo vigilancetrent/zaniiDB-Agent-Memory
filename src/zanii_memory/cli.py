@@ -135,6 +135,26 @@ def cmd_personamem(args: argparse.Namespace) -> None:
     asyncio.run(do())
 
 
+def cmd_locomo(args: argparse.Namespace) -> None:
+    import tempfile
+
+    from .locomo import format_report, run_locomo
+
+    async def do():
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Settings(data_dir=Path(tmp) / "locomo")
+            report = await run_locomo(
+                cfg,
+                Path(tmp),
+                max_conversations=args.conversations,
+                max_questions=args.max_questions,
+                baseline=args.baseline,
+            )
+            print(format_report(report))
+
+    asyncio.run(do())
+
+
 def cmd_consolidate(args: argparse.Namespace) -> None:
     async def do(core: MemoryCore):
         result = await core.consolidate()
@@ -344,6 +364,12 @@ def main() -> None:
     p_pm.add_argument("--votes", type=int, default=1, help="Self-consistency: majority vote over N samples")
     p_pm.add_argument("--answer-model", default=None, help="Different model for answering only (e.g. gpt-5.6-sol)")
     p_pm.set_defaults(func=cmd_personamem)
+
+    p_loc = sub.add_parser("locomo", help="Run the public LoCoMo long-term conversation benchmark (needs LLM keys)")
+    p_loc.add_argument("--conversations", type=int, default=1, help="How many conversations to ingest")
+    p_loc.add_argument("--max-questions", type=int, default=30)
+    p_loc.add_argument("--baseline", action="store_true", help="Also score a no-memory baseline")
+    p_loc.set_defaults(func=cmd_locomo)
 
     p_cons = sub.add_parser("consolidate", help="Merge near-duplicate memories and apply retention decay")
     p_cons.set_defaults(func=cmd_consolidate)

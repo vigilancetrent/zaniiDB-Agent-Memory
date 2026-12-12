@@ -280,6 +280,16 @@ A robust, many-times-replicated **+12–16-point uplift** over the no-memory con
 zanii-memory personamem --contexts 12 --max-questions 150 --baseline --scenes
 ```
 
+### Public benchmark: LoCoMo
+
+`zanii-memory locomo` runs the [LoCoMo](https://github.com/snap-research/locomo) long-term conversation benchmark. Each conversation's sessions are ingested in order (session dates included), then every question is answered from recalled memory only. Scores are token F1 against the gold answer and an LLM-judge accuracy, per category. Adversarial questions (category 5) are skipped.
+
+```bash
+zanii-memory locomo --conversations 1 --max-questions 30 --baseline
+```
+
+Small slice only: 1 conversation, 30 questions, a local 35B model without embeddings (keyword recall). Memory: **F1 0.133, judge 30.0%**. No-memory baseline: F1 0.032, judge 6.7%. This is a smoke number, not a headline result.
+
 ## Agent integration
 
 **Hooks for any framework** (LangGraph, CrewAI, Pydantic-AI, OpenAI Agents — recipes in `adapters.py`):
