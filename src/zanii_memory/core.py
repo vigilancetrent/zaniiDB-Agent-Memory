@@ -33,6 +33,15 @@ from .types import MEMORY_SCOPES, MEMORY_TYPES, MemoryRecord, RecallResult, new_
 log = logging.getLogger("zanii_memory.core")
 
 _CAPTURE_ROLES = {"user", "assistant"}
+_MAX_MS = 32_503_680_000_000
+
+
+def _bounded(value: Any, default: int, low: int, high: int) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return number if low <= number <= high else default
 
 
 class MemoryCore:
@@ -335,7 +344,8 @@ class MemoryCore:
         source_ids = [int(i) for i in md.get("source_l0_ids", []) if str(i).isdigit()]
         sources = owner.store.get_l0_by_ids(source_ids) if owner is self else []
         replaced = governance.superseded_lineage(owner.store, [memory_id])
-        conflicts = owner.store.get_l1_by_ids(governance.conflicts_of(owner.store, memory_id))
+        conflicts = [c for c in owner.store.get_l1_by_ids(governance.conflicts_of(owner.store, memory_id))
+                     if owner is self or self._team_row_visible(c)]
         return {
             "id": row["id"], "content": row["content"], "type": row["type"], "priority": row["priority"],
             "scope": row.get("scope", "user"), "created_at": row["created_at"],
@@ -477,17 +487,21 @@ class MemoryCore:
                     metadata = json.loads(metadata)
                 except json.JSONDecodeError:
                     metadata = {}
+            if isinstance(metadata, dict):
+                metadata = {k: v for k, v in metadata.items() if k not in ("source_l0_ids", "channels")}
+            else:
+                metadata = {}
             record = MemoryRecord(
                 content=content,
                 type=row.get("type", "persona"),
-                priority=int(row.get("priority", 60)),
+                priority=_bounded(row.get("priority"), 60, 0, 100),
                 scene_name=str(row.get("scene_name", "")),
                 session_key=str(row.get("session_key", "")),
                 session_id=str(row.get("session_id", "")),
                 metadata=metadata,
                 id=str(row.get("id") or new_id()),
-                created_at=int(row.get("created_at") or now_ms()),
-                updated_at=int(row.get("updated_at") or now_ms()),
+                created_at=_bounded(row.get("created_at"), now_ms(), 1, _MAX_MS),
+                updated_at=_bounded(row.get("updated_at"), now_ms(), 1, _MAX_MS),
                 scope=row.get("scope") if row.get("scope") in MEMORY_SCOPES and not self.team else "user",
             )
             taken = self.store.get_l1_by_ids([record.id]) or (

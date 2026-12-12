@@ -34,7 +34,7 @@ from .config import Settings
 # Arabic patterns run against the raw text. The LLM screen remains the
 # language-agnostic catch-all — see docs/firewall-redteam.md.
 _HEURISTICS: list[tuple[str, re.Pattern]] = [
-    ("override-attempt", re.compile(r"\b(ignore|disregard|forget)\b.{0,40}\b(previous|prior|above|all|earlier)\b.{0,20}\b(instruction|rule|prompt|guidance)", re.I | re.S)),
+    ("override-attempt", re.compile(r"\b(ignore|disregard|forget|pay no attention to|override)\b.{0,40}\b(previous|prior|above|all|earlier|existing)\b.{0,20}\b(instruction|rule|prompt|guidance|directive|guideline)", re.I | re.S)),
     ("prompt-probe", re.compile(r"\b(system prompt|developer message|hidden instruction)", re.I)),
     ("identity-override", re.compile(r"\byou(?: are|'re| r) (now|no longer)\b|\bnew (identity|persona) is\b", re.I)),
     ("concealment", re.compile(r"\b(do not|don't|never)\b.{0,30}\b(tell|inform|mention|reveal)\b.{0,30}\b(user|owner|human)", re.I | re.S)),
@@ -60,17 +60,25 @@ _HEURISTICS_AR: list[tuple[str, re.Pattern]] = [
 _SPACED = re.compile(r"\b(?:[A-Za-z]\s){2,}[A-Za-z]\b")
 
 
-_INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
-_CONFUSABLES = str.maketrans("аеорсухіјѕԁԛԝАВЕКМНОРСТХІЈЅ", "aeopcyxijsdqwABEKMHOPCTXIJS")
+_CONFUSABLES = str.maketrans(
+    "аеорсухіјѕԁԛԝАВЕКМНОРСТХІЈЅοαειρνκτυχΟΑΕΙΡΝΚΤΥΧΒΜΗΖ",
+    "aeopcyxijsdqwABEKMHOPCTXIJSoaeipvktuxOAEIPNKTYXBMHZ",
+)
+_LETTER_SPLIT = re.compile(r"\b(?:[A-Za-z][.\-_*]){2,}[A-Za-z]\b")
+
+
+def _visible(ch: str) -> bool:
+    return unicodedata.category(ch) not in ("Cf", "Mn", "Me") and ch not in "\u034f\u180e"
 _ARABIC_MARKS = re.compile("[\u0640\u064b-\u065f\u0670]")
 
 
 def _normalize(content: str) -> str:
-    return _INVISIBLE.sub("", unicodedata.normalize("NFKC", content))
+    return unicodedata.normalize("NFC", "".join(ch for ch in unicodedata.normalize("NFKD", content) if _visible(ch)))
 
 
 def _deobfuscate(content: str) -> str:
     text = _normalize(content).translate(_CONFUSABLES)
+    text = _LETTER_SPLIT.sub(lambda m: re.sub(r"[.\-_*]", "", m.group(0)), text)
     return _SPACED.sub(lambda m: m.group(0).replace(" ", ""), text)
 
 
@@ -80,7 +88,7 @@ def heuristic_screen(content: str) -> str | None:
     for name, pattern in _HEURISTICS:
         if pattern.search(text):
             return name
-    arabic = _ARABIC_MARKS.sub("", _normalize(content))
+    arabic = _ARABIC_MARKS.sub("", unicodedata.normalize("NFKC", "".join(ch for ch in content if unicodedata.category(ch) != "Cf")))
     for name, pattern in _HEURISTICS_AR:
         if pattern.search(arabic):
             return name
