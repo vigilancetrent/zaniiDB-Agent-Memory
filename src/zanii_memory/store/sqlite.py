@@ -382,6 +382,44 @@ class SqliteStore:
             self.db.commit()
             return cur.rowcount
 
+    def get_l1_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
+        if not ids:
+            return []
+        placeholders = ",".join("?" * len(ids))
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT id, type, content, priority, scope, scene_name, session_key, session_id,"
+                " metadata, created_at, updated_at, superseded_by, quarantine"
+                f" FROM l1_records WHERE id IN ({placeholders})",
+                ids,
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_l0_by_ids(self, ids: list[int]) -> list[dict[str, Any]]:
+        if not ids:
+            return []
+        placeholders = ",".join("?" * len(ids))
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT id, session_key, session_id, role, content, channel, timestamp, recorded_at"
+                f" FROM l0_conversations WHERE id IN ({placeholders}) ORDER BY id",
+                ids,
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def restore_superseded(self, ids: list[str]) -> int:
+        if not ids:
+            return 0
+        placeholders = ",".join("?" * len(ids))
+        with self._lock:
+            cur = self.db.execute(
+                f"UPDATE l1_records SET superseded_by = '', updated_at = ? WHERE id IN ({placeholders})"
+                " AND superseded_by != ''",
+                [now_ms(), *ids],
+            )
+            self.db.commit()
+            return cur.rowcount
+
     def get_all_l1(self) -> list[dict[str, Any]]:
         with self._lock:
             rows = self.db.execute(

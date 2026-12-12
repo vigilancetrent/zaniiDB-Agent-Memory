@@ -7,6 +7,11 @@
     POST /search/conversations   {query, limit?, session_key?}
     POST /session/end            {session_key}
     POST /seed                   {memories[]}
+    POST /memories/forget        {ids[], cascade?}
+    POST /memories/update        {id, content}
+    GET  /memories/{id}          provenance, status, lineage, conflicts
+    POST /search/as-of           {as_of, query?, limit?}
+    POST /rollback               {as_of, apply?}
 
 Bearer auth is enforced on everything except /health when
 ZANII_GATEWAY_API_KEY is set. With ZANII_GATEWAY_MEMBERS=name:key,... each
@@ -78,6 +83,27 @@ class SeedRequest(BaseModel):
     memories: list[dict[str, Any]]
 
 
+class ForgetRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+    cascade: bool = True
+
+
+class UpdateRequest(BaseModel):
+    id: str = Field(min_length=1)
+    content: str = Field(min_length=1)
+
+
+class AsOfRequest(BaseModel):
+    as_of: str = Field(min_length=1)
+    query: str = ""
+    limit: int = Field(default=10, ge=1, le=100)
+
+
+class RollbackRequest(BaseModel):
+    as_of: str = Field(min_length=1)
+    apply: bool = False
+
+
 class OffloadRequest(BaseModel):
     session_key: str = Field(min_length=1)
     content: str = Field(min_length=1)
@@ -90,6 +116,9 @@ def create_app(config: Settings | None = None) -> FastAPI:
     if members and cfg.database_url:
         raise ValueError("ZANII_GATEWAY_MEMBERS needs the SQLite backend; per-member Postgres is not supported yet")
     team = MemoryCore(cfg.for_member("team")) if members else None
+    if team:
+        team.shared = True
+    admins = cfg.team_admin_names
     default_core = team or MemoryCore(cfg)
     cores: dict[str, MemoryCore] = {}
     cores_lock = asyncio.Lock()
@@ -108,6 +137,8 @@ def create_app(config: Settings | None = None) -> FastAPI:
             if name not in cores:
                 c = MemoryCore(cfg.for_member(name))
                 c.team = team
+                c.member = name
+                c.admin = name in admins
                 await c.initialize()
                 cores[name] = c
             return cores[name]
@@ -138,6 +169,13 @@ def create_app(config: Settings | None = None) -> FastAPI:
         if cfg.gateway_api_key and not (token and hmac.compare_digest(token, cfg.gateway_api_key)):
             raise HTTPException(status_code=401, detail="Unauthorized: missing or invalid token")
         return default_core
+
+    def review_core(core: MemoryCore, wants_team: bool) -> MemoryCore:
+        if not wants_team:
+            return core
+        if team is None or not core.admin:
+            raise HTTPException(status_code=403, detail="Team review needs a team admin key")
+        return team
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
@@ -214,6 +252,36 @@ def create_app(config: Settings | None = None) -> FastAPI:
         inserted = await core.seed(body.memories)
         return {"inserted": inserted}
 
+    @app.post("/memories/forget")
+    async def forget(body: ForgetRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
+        return await core.forget(body.ids, cascade=body.cascade)
+
+    @app.post("/memories/update")
+    async def update(body: UpdateRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
+        result = await core.update(body.id, body.content)
+        if result["status"] == "refused":
+            raise HTTPException(status_code=404, detail=result.get("reason", "Unknown or not permitted memory id"))
+        return result
+
+    @app.get("/memories/{memory_id}")
+    async def explain(memory_id: str, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
+        info = await core.explain(memory_id)
+        if info is None:
+            raise HTTPException(status_code=404, detail=f"Unknown memory id: {memory_id}")
+        return info
+
+    @app.post("/search/as-of")
+    async def search_as_of(body: AsOfRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
+        at = _parse_iso_ms(body.as_of, "as_of")
+        assert at is not None
+        return {"as_of": body.as_of, "results": await core.search_as_of(body.query, at, body.limit)}
+
+    @app.post("/rollback")
+    async def rollback(body: RollbackRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
+        at = _parse_iso_ms(body.as_of, "as_of")
+        assert at is not None
+        return await core.rollback(at, apply=body.apply)
+
     @app.post("/offload")
     async def offload(body: OffloadRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
         return await core.offload(body.session_key, body.content, body.label)
@@ -245,16 +313,16 @@ def create_app(config: Settings | None = None) -> FastAPI:
         return await core.consolidate()
 
     @app.get("/quarantine")
-    async def quarantine_list(limit: int = 100, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
-        return {"entries": core.list_quarantine(min(max(limit, 1), 1000))}
+    async def quarantine_list(limit: int = 100, team: bool = False, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
+        return {"entries": review_core(core, team).list_quarantine(min(max(limit, 1), 1000))}
 
     @app.post("/quarantine/release")
     async def quarantine_release(body: dict[str, Any], core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
-        return {"released": await core.release_quarantined(list(body.get("ids", [])))}
+        return {"released": await review_core(core, bool(body.get("team"))).release_quarantined(list(body.get("ids", [])))}
 
     @app.post("/quarantine/reject")
     async def quarantine_reject(body: dict[str, Any], core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
-        return {"rejected": await core.reject_quarantined(list(body.get("ids", [])))}
+        return {"rejected": await review_core(core, bool(body.get("team"))).reject_quarantined(list(body.get("ids", [])))}
 
     @app.get("/audit")
     async def audit(limit: int = 100, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:

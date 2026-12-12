@@ -95,7 +95,7 @@ class PipelineScheduler:
             inserted = await run_extraction(self.store, self.llm, self.embedder, self.cfg, session_key)
             if inserted and persona_due(self.store, self.cfg):
                 wrote = await run_persona(self.store, self.llm, self.cfg)
-                consolidate(self.store, self.cfg)  # dedup + decay each persona cycle
+                await consolidate(self.store, self.cfg, self.llm)  # dedup + decay each persona cycle
                 if wrote and self.cfg.pipeline_skills:
                     await run_skills(self.store, self.llm, self.cfg)
         except Exception:

@@ -14,6 +14,7 @@ import logging
 import re
 
 from ..config import Settings
+from ..governance import add_conflict
 from ..llm import LLMClient
 from ..provable import emit_via_store
 from ..store import MemoryStore
@@ -33,7 +34,10 @@ For each new memory give ONE verdict:
    standing instruction). Rewording is NOT a change — when in doubt between duplicate and
    supersedes, choose duplicate.
    -> {"new_id": "<id>", "supersedes": ["<existing_id>", ...]}
-3. DISTINCT — merely related, complementary, a different aspect, or a separate event
+3. CONFLICT — the new memory and an existing one cannot both be true, but nothing tells you
+   which is current (no newer-state signal, e.g. two different birthdays).
+   -> {"new_id": "<id>", "conflicts_with": ["<existing_id>", ...]}
+4. DISTINCT — merely related, complementary, a different aspect, or a separate event
    (two events can both be true) -> omit the entry entirely.
 
 Output raw JSON only, no fences or commentary: a list of verdict objects.
@@ -104,6 +108,10 @@ async def resolve_conflicts(
                 content_by_id[duplicate_of][:120],
             )
             continue
+        for rival in item.get("conflicts_with", []) or []:
+            if rival in candidate_ids:
+                add_conflict(store, item["new_id"], rival)
+                log.info("CONFLICT flagged: %r vs %r", new_by_id[item["new_id"]][:120], content_by_id[rival][:120])
         old_ids = [i for i in item.get("supersedes", []) if i in candidate_ids]
         if old_ids:
             superseded += store.mark_superseded(old_ids, item["new_id"])

@@ -271,6 +271,30 @@ class PostgresStore:
             )
             return cur.rowcount
 
+    def get_l1_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
+        if not ids:
+            return []
+        with self._lock:
+            return self.db.execute(f"SELECT {_L1_COLS} FROM l1_records WHERE id = ANY(%s)", (ids,)).fetchall()
+
+    def get_l0_by_ids(self, ids: list[int]) -> list[dict[str, Any]]:
+        if not ids:
+            return []
+        with self._lock:
+            return self.db.execute(
+                f"SELECT {_L0_COLS} FROM l0_conversations WHERE id = ANY(%s) ORDER BY id", (ids,)
+            ).fetchall()
+
+    def restore_superseded(self, ids: list[str]) -> int:
+        if not ids:
+            return 0
+        with self._lock:
+            cur = self.db.execute(
+                "UPDATE l1_records SET superseded_by = '', updated_at = %s WHERE id = ANY(%s) AND superseded_by != ''",
+                (now_ms(), ids),
+            )
+            return cur.rowcount
+
     def get_all_l1(self) -> list[dict[str, Any]]:
         with self._lock:
             return self.db.execute(f"SELECT {_L1_COLS} FROM l1_records ORDER BY created_at").fetchall()

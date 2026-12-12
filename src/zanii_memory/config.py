@@ -114,6 +114,9 @@ class Settings(BaseSettings):
     gateway_port: int = 8520
     gateway_api_key: str = ""
     gateway_members: str = ""
+    gateway_team_admins: str = ""
+    team_write_review: bool = False
+    recall_flag_conflicts: bool = True
     cors_origins: str = ""  # comma-separated allow-list; empty = no CORS headers
 
     @property
@@ -129,6 +132,10 @@ class Settings(BaseSettings):
                 raise ValueError(f"ZANII_GATEWAY_MEMBERS has a duplicate name or key for {name!r}")
             members[name] = key
         return members
+
+    @property
+    def team_admin_names(self) -> set[str]:
+        return {n.strip() for n in self.gateway_team_admins.split(",") if n.strip()}
 
     def for_member(self, name: str) -> Settings:
         sub = "team" if name == "team" else f"members/{name}"

@@ -5,6 +5,7 @@ import asyncio
 import logging
 
 from .config import Settings
+from .governance import conflicts_of
 from .embedding import EmbeddingClient
 from .pipeline.skills import find_relevant_skill
 from .store import MemoryStore
@@ -51,11 +52,16 @@ async def perform_recall(
         if cap and len(content) > cap:
             content = content[: cap - 1].rstrip() + "…"
         line = f"- [{hit['type']}] {content}"
+        if cfg.recall_flag_conflicts:
+            rivals = [r["content"] for r in store.get_l1_by_ids(conflicts_of(store, hit["id"]))
+                      if not r.get("superseded_by") and not r.get("quarantine")]
+            if rivals:
+                line += f" (conflicts with another memory: {rivals[0][:160]}; ask the user which is current)"
         if cfg.recall_max_total_chars and total + len(line) > cfg.recall_max_total_chars:
             continue  # skip this one only — a long entry must not discard the shorter ones behind it
         lines.append(line)
         total += len(line)
-        memories.append({"content": content, "type": hit["type"], "score": hit["score"]})
+        memories.append({"id": hit["id"], "content": content, "type": hit["type"], "score": hit["score"]})
 
     prepend = ""
     if lines:

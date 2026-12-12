@@ -2,7 +2,7 @@ import pytest
 
 from zanii_memory.mcp_server import create_mcp_server, format_conversation_hits, format_memory_hits
 
-EXPECTED_TOOLS = {"memory_search", "conversation_search", "save_memory", "get_persona"}
+EXPECTED_TOOLS = {"memory_search", "conversation_search", "save_memory", "get_persona", "forget_memory", "update_memory", "explain_memory"}
 
 
 async def test_tools_registered(cfg):

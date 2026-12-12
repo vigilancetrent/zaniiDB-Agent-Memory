@@ -31,7 +31,7 @@ INSTRUCTIONS = (
 def format_memory_hits(hits: list[dict]) -> str:
     if not hits:
         return "No memories found."
-    return "\n".join(f"- [{h['type']}|p{h['priority']}] {h['content']}" for h in hits)
+    return "\n".join(f"- [{h['type']}|p{h['priority']}|{h['id']}] {h['content']}" for h in hits)
 
 
 def format_conversation_hits(hits: list[dict]) -> str:
@@ -99,6 +99,47 @@ def create_mcp_server(config: Settings | None = None) -> MCPServer:
         core = await get_core()
         inserted = await core.seed([{"content": content, "type": type, "priority": priority, "scope": scope}])
         return "Memory saved." if inserted else "Skipped: duplicate or empty content."
+
+    @mcp.tool()
+    async def forget_memory(ids: list[str]) -> str:
+        """Permanently delete memories by id (ids come from memory_search, shown after the priority).
+        Older versions of the same fact are deleted too, and a deletion receipt is recorded.
+        Use when the user asks you to forget something or a memory is wrong."""
+        core = await get_core()
+        result = await core.forget(ids)
+        text = f"Deleted {result['deleted']} memories."
+        if result["refused"]:
+            text += f" Unknown ids: {', '.join(result['refused'])}."
+        if result["residual_files"]:
+            text += f" The text may still appear in: {', '.join(result['residual_files'])}."
+        return text
+
+    @mcp.tool()
+    async def update_memory(id: str, content: str) -> str:
+        """Correct one memory: stores the new content and retires the old version (kept as history)."""
+        core = await get_core()
+        result = await core.update(id, content)
+        if result["status"] == "updated":
+            return f"Memory updated (new id {result['id']})."
+        if result["status"] == "quarantined":
+            return "The new content was held for human review by the memory firewall."
+        return "Not updated: unknown or inactive memory id."
+
+    @mcp.tool()
+    async def explain_memory(id: str) -> str:
+        """Where a memory came from: status, source conversation lines, what it replaced, conflicts."""
+        core = await get_core()
+        info = await core.explain(id)
+        if info is None:
+            return "Unknown memory id."
+        lines = [f"[{info['type']}|{info['status']}] {info['content']}"]
+        for s in info["sources"]:
+            lines.append(f"  source [{s['session_key']}|{s['role']}|{s['channel']}] {s['content'][:200]}")
+        if info["replaced"]:
+            lines.append(f"  replaced {len(info['replaced'])} older version(s)")
+        for c in info["conflicts"]:
+            lines.append(f"  conflicts with: {c['content'][:200]}")
+        return "\n".join(lines)
 
     @mcp.tool()
     async def get_persona() -> str:

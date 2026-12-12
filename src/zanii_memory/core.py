@@ -16,7 +16,9 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from . import governance
 from .config import Settings
+from .firewall import heuristic_screen
 from .embedding import EmbeddingClient
 from .llm import LLMClient
 from .pipeline import PipelineScheduler
@@ -42,6 +44,9 @@ class MemoryCore:
         self.scheduler: PipelineScheduler | None = None
         self.offloader = Offloader(self.cfg)
         self.team: MemoryCore | None = None
+        self.member = ""
+        self.admin = False
+        self.shared = False
 
     async def initialize(self) -> None:
         self.cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -102,7 +107,9 @@ class MemoryCore:
         assert self.store, "call initialize() first"
         self._audit("recall", f"{session_key}: {query[:200]}")
         team_store = self.team.store if self.team else None
-        return await perform_recall(self.store, self.embedder, self.cfg, query, session_key, team_store)
+        result = await perform_recall(self.store, self.embedder, self.cfg, query, session_key, team_store)
+        governance.record_hits(self.store, [m["id"] for m in result.memories if m.get("id")])
+        return result
 
     # ============================
     # Search tools
@@ -124,6 +131,7 @@ class MemoryCore:
         if self.team and self.team.store:
             hits += self.team.store.hybrid_search_l1(query, embedding, limit=limit, type=type, since=since, until=until)
             hits = sorted(hits, key=lambda h: h["score"], reverse=True)[:limit]
+        governance.record_hits(self.store, [h["id"] for h in hits])
         return hits
 
     async def search_conversations(
@@ -141,7 +149,7 @@ class MemoryCore:
         assert self.scheduler, "call initialize() first"
         await self.scheduler.flush(session_key)
 
-    async def seed(self, memories: list[dict[str, Any]]) -> int:
+    async def seed(self, memories: list[dict[str, Any]], author: str = "") -> int:
         """Directly insert L1 memories (SOPs, facts) without the LLM pipeline."""
         assert self.store, "call initialize() first"
         inserted = 0
@@ -149,7 +157,7 @@ class MemoryCore:
             shared = [m for m in memories if m.get("scope") == "team"]
             memories = [m for m in memories if m.get("scope") != "team"]
             if shared:
-                inserted += await self.team.seed(shared)
+                inserted += await self.team.seed(shared, author=self.member)
         for mem in memories:
             content = str(mem.get("content", "")).strip()
             if not content or self.store.l1_content_exists(content):
@@ -172,9 +180,24 @@ class MemoryCore:
                 priority=int(mem.get("priority", 80)),
                 scope=scope,
                 scene_name=str(mem.get("scene_name", "seeded")),
+                metadata={"author": author} if author else {},
             )
-            self.store.insert_l1(record, embedding)
-            self.ledger.emit("l1.seed", record.content)
+            reason = ""
+            if self.shared and self.cfg.firewall_enabled:
+                hit = heuristic_screen(content)
+                if hit:
+                    reason = f"heuristic:{hit}"
+                elif self.cfg.team_write_review:
+                    reason = "policy:team-write-review"
+            self.store.insert_l1(record, embedding, quarantine=reason)
+            if reason:
+                self.ledger.emit(
+                    "firewall.quarantine",
+                    json.dumps({"id": record.id, "content": record.content, "reason": reason, "author": author},
+                               ensure_ascii=False, sort_keys=True),
+                )
+            else:
+                self.ledger.emit("l1.seed", record.content)
             inserted += 1
         self._audit("seed", f"{inserted} memories")
         return inserted
@@ -186,9 +209,123 @@ class MemoryCore:
     async def consolidate(self) -> dict[str, int]:
         """Merge near-duplicate memories and apply retention decay."""
         assert self.store, "call initialize() first"
-        result = consolidate(self.store, self.cfg)
+        result = await consolidate(self.store, self.cfg, self.llm)
         self._audit("consolidate", str(result))
         return result
+
+    def _owner_of(self, memory_id: str) -> MemoryCore | None:
+        assert self.store
+        if self.store.get_l1_by_ids([memory_id]):
+            return self
+        if self.team and self.team.store:
+            rows = self.team.store.get_l1_by_ids([memory_id])
+            if rows and (self.admin or governance.metadata_of(rows[0]).get("author") == self.member):
+                return self.team
+        return None
+
+    async def forget(self, ids: list[str], cascade: bool = True) -> dict[str, Any]:
+        assert self.store, "call initialize() first"
+        deleted = scene_lines = 0
+        residual: set[str] = set()
+        refused = []
+        for memory_id in dict.fromkeys(ids):
+            owner = self._owner_of(memory_id)
+            if owner is None or owner.store is None:
+                refused.append(memory_id)
+                continue
+            targets = [memory_id] + (governance.superseded_lineage(owner.store, [memory_id]) if cascade else [])
+            rows = owner.store.get_l1_by_ids(targets)
+            deleted += owner.store.delete_l1(targets)
+            scene_lines += governance.scrub_scene_files(owner.cfg.scenes_dir, targets)
+            residual.update(governance.residual_files(owner.cfg, [r["content"] for r in rows]))
+            for row in rows:
+                owner.ledger.emit(
+                    "l1.forget",
+                    json.dumps({"id": row["id"], "content_sha256": governance.content_digest(row["content"])},
+                               sort_keys=True),
+                )
+            owner._audit("forget", ",".join(targets[:20]))
+        return {"deleted": deleted, "scene_lines_removed": scene_lines,
+                "residual_files": sorted(residual), "refused": refused}
+
+    async def update(self, memory_id: str, content: str) -> dict[str, Any]:
+        assert self.store, "call initialize() first"
+        content = content.strip()
+        owner = self._owner_of(memory_id)
+        if owner is None or owner.store is None or not content:
+            return {"status": "refused"}
+        old = owner.store.get_l1_by_ids([memory_id])[0]
+        if old.get("superseded_by") or old.get("quarantine"):
+            return {"status": "refused", "reason": "memory is not active"}
+        record = MemoryRecord(
+            content=content,
+            type=old["type"],
+            priority=old["priority"],
+            scope=old.get("scope", "user"),
+            scene_name=old.get("scene_name", ""),
+            session_key=old.get("session_key", ""),
+            metadata={"updated_from": memory_id, **({"author": self.member} if self.member else {})},
+        )
+        hit = heuristic_screen(content) if owner.cfg.firewall_enabled else None
+        embedding = None
+        if owner.embedder.enabled and owner.store.vec_enabled:
+            try:
+                embedding = await owner.embedder.embed_one(content)
+            except Exception as err:
+                log.warning("Update embedding failed (stored without vector): %s", err)
+        if hit:
+            owner.store.insert_l1(record, embedding, quarantine=f"heuristic:{hit}")
+            return {"status": "quarantined", "id": record.id, "reason": f"heuristic:{hit}"}
+        owner.store.insert_l1(record, embedding)
+        owner.store.mark_superseded([memory_id], record.id)
+        owner.ledger.emit("l1.update", json.dumps({"old_id": memory_id, "new_id": record.id}, sort_keys=True))
+        owner._audit("update", f"{memory_id} -> {record.id}")
+        return {"status": "updated", "id": record.id, "replaces": memory_id}
+
+    async def explain(self, memory_id: str) -> dict[str, Any] | None:
+        assert self.store, "call initialize() first"
+        owner = self if self.store.get_l1_by_ids([memory_id]) else None
+        if owner is None and self.team and self.team.store and self.team.store.get_l1_by_ids([memory_id]):
+            owner = self.team
+        if owner is None or owner.store is None:
+            return None
+        row = owner.store.get_l1_by_ids([memory_id])[0]
+        md = governance.metadata_of(row)
+        source_ids = [int(i) for i in md.get("source_l0_ids", []) if str(i).isdigit()]
+        sources = owner.store.get_l0_by_ids(source_ids) if owner is self else []
+        replaced = governance.superseded_lineage(owner.store, [memory_id])
+        conflicts = owner.store.get_l1_by_ids(governance.conflicts_of(owner.store, memory_id))
+        return {
+            "id": row["id"], "content": row["content"], "type": row["type"], "priority": row["priority"],
+            "scope": row.get("scope", "user"), "created_at": row["created_at"],
+            "status": "quarantined" if row.get("quarantine") else ("superseded" if row.get("superseded_by") else "active"),
+            "quarantine_reason": row.get("quarantine", ""), "superseded_by": row.get("superseded_by", ""),
+            "author": md.get("author", ""), "channels": md.get("channels", []),
+            "updated_from": md.get("updated_from", ""),
+            "sources": [{"id": s["id"], "session_key": s["session_key"], "role": s["role"],
+                         "channel": s.get("channel", ""), "content": s["content"]} for s in sources],
+            "replaced": replaced,
+            "conflicts": [{"id": c["id"], "content": c["content"]} for c in conflicts],
+            "last_recalled_at": governance.last_hit(owner.store, memory_id),
+        }
+
+    async def search_as_of(self, query: str, at_ms: int, limit: int = 10) -> list[dict[str, Any]]:
+        assert self.store, "call initialize() first"
+        hits = governance.search_as_of(self.store, query, at_ms, limit)
+        if self.team and self.team.store:
+            hits += governance.search_as_of(self.team.store, query, at_ms, limit)
+            hits = sorted(hits, key=lambda h: (h["score"], h["created_at"]), reverse=True)[:limit]
+        return hits
+
+    async def rollback(self, at_ms: int, apply: bool = False) -> dict[str, Any]:
+        assert self.store, "call initialize() first"
+        plan = governance.plan_rollback(self.store, at_ms)
+        if apply:
+            self.store.restore_superseded(plan["restore"])
+            self.store.quarantine_l1(plan["quarantine"], f"rollback:{at_ms}")
+            self.ledger.emit("l1.rollback", json.dumps({"at": at_ms, **plan}, sort_keys=True))
+            self._audit("rollback", f"at={at_ms} quarantined={len(plan['quarantine'])} restored={len(plan['restore'])}")
+        return {"applied": apply, **plan}
 
     async def generate_skills(self) -> int:
         """Distill SOP/skill documents from episodic + instruction memories."""

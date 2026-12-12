@@ -1,5 +1,6 @@
 """Tests for v0.4: temporal search, team scope, consolidation/decay, audit,
 skills parsing, bench harness, auto-offload, adapters, dashboard, tokenizers."""
+import asyncio
 import time
 
 from fastapi.testclient import TestClient
@@ -101,13 +102,13 @@ def test_retention_decay(cfg, tmp_path):
         store.insert_l1(r)
 
     cfg2 = cfg.model_copy(update={"retention_episodic_days": 30})
-    result = consolidate(store, cfg2)
+    result = asyncio.run(consolidate(store, cfg2))
     assert result["decayed"] == 1
     remaining = {r["id"] for r in store.get_all_l1()}
     assert stale.id not in remaining
     assert important.id in remaining and persona.id in remaining  # high-priority + non-episodic survive
     # idempotent
-    assert consolidate(store, cfg2)["decayed"] == 0
+    assert asyncio.run(consolidate(store, cfg2))["decayed"] == 0
     store.close()
 
 
