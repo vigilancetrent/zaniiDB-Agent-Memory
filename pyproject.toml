@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "zaniidb-agent-memory"
-version = "0.13.0"
+version = "0.13.1"
 description = "ZaniiDB Agent Memory - layered long-term memory (L0-L3) for AI agents: SQLite + hybrid BM25/vector recall, LLM extraction pipeline, FastAPI gateway, Python SDK."
 readme = "README.md"
 license = { text = "MIT" }
@@ -27,13 +27,13 @@ dependencies = [
     "pydantic-settings>=2.3",
     "httpx>=0.27",
     "sqlite-vec>=0.1.6",
-    "mcp>=1.2",
+    "mcp>=2.3,<3",
 ]
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.1"]
-provable = ["zanii>=0.15.0"]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "zanii>=0.15.0"]
+provable = ["zanii>=0.44.0,<1"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "zanii>=0.44.0,<1"]
 
 [project.urls]
 Homepage = "https://github.com/vigilancetrent/zaniiDB-Agent-Memory"

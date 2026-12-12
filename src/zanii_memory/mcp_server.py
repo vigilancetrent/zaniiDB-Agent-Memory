@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from .config import Settings
 from .core import MemoryCore
@@ -40,7 +40,7 @@ def format_conversation_hits(hits: list[dict]) -> str:
     return "\n".join(f"- [{h['session_key']}] [{h['role']}] {h['content'][:300]}" for h in hits)
 
 
-def create_mcp_server(config: Settings | None = None) -> FastMCP:
+def create_mcp_server(config: Settings | None = None) -> MCPServer:
     cfg = config or Settings()
     state: dict[str, MemoryCore | None] = {"core": None}
 
@@ -53,7 +53,7 @@ def create_mcp_server(config: Settings | None = None) -> FastMCP:
             state["core"] = core
         return state["core"]
 
-    mcp = FastMCP("zanii-memory", instructions=INSTRUCTIONS)
+    mcp = MCPServer("zanii-memory", instructions=INSTRUCTIONS)
 
     @mcp.tool()
     async def memory_search(
