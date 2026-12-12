@@ -199,9 +199,9 @@ per-request user_id scoping, zhparser docs for PG CJK.
       non-negative). gpt-4o tuning is CLOSED — remaining lever is the model
       (gpt-5.6-luna, client now compatible) and/or the definitive full-589 run.
 
-## 2026-12-12: team gateway (branch fix/finite-timeouts, local, not pushed, not released)
+## 2026-12-12: team gateway, released 0.13.0
 - [x] Timeouts: NaN/inf/negative/zero rejected at startup.
 - [x] ZANII_GATEWAY_MEMBERS: per-member isolated stores, shared team store, recall/search include team.
 - [x] Fixed import_memory UnboundLocalError on rows without id (new_id shadowing).
-- [ ] Release 0.13.0 (version bump, PyPI) after owner approves push.
+- [x] Release 0.13.0: pushed fix/finite-timeouts, PyPI 0.13.0.
 - [ ] Later: per-member Postgres (schema per member), team-write governance (who may add team memory).

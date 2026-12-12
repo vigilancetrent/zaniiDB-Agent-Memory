@@ -1,6 +1,6 @@
 """ZaniiDB Agent Memory — layered long-term memory (L0→L3) for AI agents."""
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 from .config import Settings
 from .core import MemoryCore, ZaniiMemory
