@@ -25,6 +25,8 @@ log = logging.getLogger("zanii_memory.pipeline")
 
 MS_PER_DAY = 86_400_000
 
+DRIFT_BATCH = 20
+
 DRIFT_SYSTEM_PROMPT = """You check memory merges for an AI agent.
 Each numbered pair has KEEP and DROP. DROP will be deleted and only KEEP remains.
 A merge is safe only if KEEP states every fact in DROP (names, numbers, dates, conditions).
@@ -36,15 +38,21 @@ async def verify_merges(llm: LLMClient, store: MemoryStore, pairs: list[tuple[st
         return pairs
     rows = {r["id"]: r["content"] for r in store.get_l1_by_ids(sorted({i for p in pairs for i in p}))}
     pairs = [p for p in pairs if p[0] in rows and p[1] in rows]
-    lines = [f"{n}. KEEP: {rows[keep]}\n   DROP: {rows[drop]}" for n, (keep, drop) in enumerate(pairs)]
-    try:
-        text = await llm.complete("\n".join(lines), system=DRIFT_SYSTEM_PROMPT, timeout=120, max_tokens=400)
-        match = re.search(r"\[[\d,\s]*\]", text)
-        safe = set(json.loads(match.group(0))) if match else set()
-    except Exception as err:
-        log.warning("Merge drift check failed; keeping all near-duplicates: %s", err)
-        return []
-    kept = [p for n, p in enumerate(pairs) if n in safe]
+    kept: list[tuple[str, str]] = []
+    for start in range(0, len(pairs), DRIFT_BATCH):
+        batch = pairs[start : start + DRIFT_BATCH]
+        lines = [f"{n}. KEEP: {rows[keep]}\n   DROP: {rows[drop]}" for n, (keep, drop) in enumerate(batch)]
+        try:
+            text = await llm.complete("\n".join(lines), system=DRIFT_SYSTEM_PROMPT, timeout=120, max_tokens=400)
+            match = re.search(r"\[[\d,\s]*\]", text)
+            if not match:
+                log.warning("Merge drift check reply had no list; keeping %d near-duplicates", len(batch))
+                continue
+            safe = set(json.loads(match.group(0)))
+        except Exception as err:
+            log.warning("Merge drift check failed; keeping %d near-duplicates: %s", len(batch), err)
+            continue
+        kept += [p for n, p in enumerate(batch) if n in safe]
     if len(kept) < len(pairs):
         log.info("Drift check kept %d near-duplicates that were not fully covered", len(pairs) - len(kept))
     return kept

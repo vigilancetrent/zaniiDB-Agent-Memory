@@ -285,6 +285,21 @@ class PostgresStore:
                 f"SELECT {_L0_COLS} FROM l0_conversations WHERE id = ANY(%s) ORDER BY id", (ids,)
             ).fetchall()
 
+    def delete_l0(self, ids: list[int]) -> int:
+        if not ids:
+            return 0
+        with self._lock:
+            return self.db.execute("DELETE FROM l0_conversations WHERE id = ANY(%s)", (ids,)).rowcount
+
+    def set_kv_many(self, items: list[tuple[str, str]]) -> None:
+        if not items:
+            return
+        with self._lock, self.db.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO kv_meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                items,
+            )
+
     def restore_superseded(self, ids: list[str]) -> int:
         if not ids:
             return 0

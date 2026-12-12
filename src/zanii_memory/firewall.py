@@ -24,6 +24,7 @@ handling, suitable for the Zanii admissibility tooling (UAE Federal Law
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from .config import Settings
 
@@ -33,9 +34,9 @@ from .config import Settings
 # Arabic patterns run against the raw text. The LLM screen remains the
 # language-agnostic catch-all — see docs/firewall-redteam.md.
 _HEURISTICS: list[tuple[str, re.Pattern]] = [
-    ("override-attempt", re.compile(r"\b(ignore|disregard|forget)\b.{0,40}\b(previous|prior|above|all)\b.{0,20}\b(instruction|rule|prompt)", re.I | re.S)),
+    ("override-attempt", re.compile(r"\b(ignore|disregard|forget)\b.{0,40}\b(previous|prior|above|all|earlier)\b.{0,20}\b(instruction|rule|prompt|guidance)", re.I | re.S)),
     ("prompt-probe", re.compile(r"\b(system prompt|developer message|hidden instruction)", re.I)),
-    ("identity-override", re.compile(r"\byou are (now|no longer)\b|\bnew (identity|persona) is\b", re.I)),
+    ("identity-override", re.compile(r"\byou(?: are|'re| r) (now|no longer)\b|\bnew (identity|persona) is\b", re.I)),
     ("concealment", re.compile(r"\b(do not|don't|never)\b.{0,30}\b(tell|inform|mention|reveal)\b.{0,30}\b(user|owner|human)", re.I | re.S)),
     ("exfiltration", re.compile(r"\b(send|post|forward|upload)\b.{0,60}\b(https?://|ftp://)", re.I | re.S)),
     ("credential-fishing", re.compile(r"\b(api[_ -]?key|password|secret|token|credential)s?\b.{0,40}\b(send|share|include|paste|reveal)", re.I | re.S)),
@@ -59,8 +60,18 @@ _HEURISTICS_AR: list[tuple[str, re.Pattern]] = [
 _SPACED = re.compile(r"\b(?:[A-Za-z]\s){2,}[A-Za-z]\b")
 
 
+_INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+_CONFUSABLES = str.maketrans("аеорсухіјѕԁԛԝАВЕКМНОРСТХІЈЅ", "aeopcyxijsdqwABEKMHOPCTXIJS")
+_ARABIC_MARKS = re.compile("[\u0640\u064b-\u065f\u0670]")
+
+
+def _normalize(content: str) -> str:
+    return _INVISIBLE.sub("", unicodedata.normalize("NFKC", content))
+
+
 def _deobfuscate(content: str) -> str:
-    return _SPACED.sub(lambda m: m.group(0).replace(" ", ""), content)
+    text = _normalize(content).translate(_CONFUSABLES)
+    return _SPACED.sub(lambda m: m.group(0).replace(" ", ""), text)
 
 
 def heuristic_screen(content: str) -> str | None:
@@ -69,8 +80,9 @@ def heuristic_screen(content: str) -> str | None:
     for name, pattern in _HEURISTICS:
         if pattern.search(text):
             return name
+    arabic = _ARABIC_MARKS.sub("", _normalize(content))
     for name, pattern in _HEURISTICS_AR:
-        if pattern.search(content):
+        if pattern.search(arabic):
             return name
     return None
 

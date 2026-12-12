@@ -90,7 +90,12 @@ class ForgetRequest(BaseModel):
 
 class UpdateRequest(BaseModel):
     id: str = Field(min_length=1)
-    content: str = Field(min_length=1)
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class ReviewRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+    team: bool = False
 
 
 class AsOfRequest(BaseModel):
@@ -157,7 +162,9 @@ def create_app(config: Settings | None = None) -> FastAPI:
         header = request.headers.get("authorization", "")
         token = header[len("Bearer "):].strip() if header.startswith("Bearer ") else ""
         # ?token= fallback lets the browser dashboard authenticate without headers.
-        return token or request.query_params.get("token", "")
+        if not token and request.url.path in ("/dashboard", "/api/overview"):
+            token = request.query_params.get("token", "")
+        return token
 
     async def member_core(request: Request) -> MemoryCore:
         token = bearer(request)
@@ -317,12 +324,12 @@ def create_app(config: Settings | None = None) -> FastAPI:
         return {"entries": review_core(core, team).list_quarantine(min(max(limit, 1), 1000))}
 
     @app.post("/quarantine/release")
-    async def quarantine_release(body: dict[str, Any], core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
-        return {"released": await review_core(core, bool(body.get("team"))).release_quarantined(list(body.get("ids", [])))}
+    async def quarantine_release(body: ReviewRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
+        return {"released": await review_core(core, body.team).release_quarantined(body.ids)}
 
     @app.post("/quarantine/reject")
-    async def quarantine_reject(body: dict[str, Any], core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
-        return {"rejected": await review_core(core, bool(body.get("team"))).reject_quarantined(list(body.get("ids", [])))}
+    async def quarantine_reject(body: ReviewRequest, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:
+        return {"rejected": await review_core(core, body.team).reject_quarantined(body.ids)}
 
     @app.get("/audit")
     async def audit(limit: int = 100, core: MemoryCore = Depends(member_core)) -> dict[str, Any]:

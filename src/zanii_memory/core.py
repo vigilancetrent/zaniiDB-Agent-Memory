@@ -91,7 +91,7 @@ class MemoryCore:
             if role not in _CAPTURE_ROLES or not content:
                 continue
             ts = msg.get("timestamp")
-            ts = int(ts) if isinstance(ts, (int, float)) and ts > 0 else None
+            ts = int(ts) if isinstance(ts, (int, float)) and 0 < ts < 32_503_680_000_000 else None
             # Firewall source binding: integrations mark third-party content
             # (fetched web/email/tool payloads pasted into the turn) with a
             # channel outside firewall_trusted_channels.
@@ -108,8 +108,15 @@ class MemoryCore:
         self._audit("recall", f"{session_key}: {query[:200]}")
         team_store = self.team.store if self.team else None
         result = await perform_recall(self.store, self.embedder, self.cfg, query, session_key, team_store)
-        governance.record_hits(self.store, [m["id"] for m in result.memories if m.get("id")])
+        self._record_hits([m["id"] for m in result.memories if m.get("id")])
         return result
+
+    def _record_hits(self, ids: list[str]) -> None:
+        assert self.store
+        own = {r["id"] for r in self.store.get_l1_by_ids(ids)}
+        governance.record_hits(self.store, [i for i in ids if i in own])
+        if self.team and self.team.store:
+            governance.record_hits(self.team.store, [i for i in ids if i not in own])
 
     # ============================
     # Search tools
@@ -131,7 +138,7 @@ class MemoryCore:
         if self.team and self.team.store:
             hits += self.team.store.hybrid_search_l1(query, embedding, limit=limit, type=type, since=since, until=until)
             hits = sorted(hits, key=lambda h: h["score"], reverse=True)[:limit]
-        governance.record_hits(self.store, [h["id"] for h in hits])
+        self._record_hits([h["id"] for h in hits])
         return hits
 
     async def search_conversations(
@@ -174,28 +181,22 @@ class MemoryCore:
             scope = mem.get("scope", "user")
             if scope not in MEMORY_SCOPES:
                 scope = "user"
+            try:
+                priority = max(0, min(100, int(mem.get("priority", 80))))
+            except (TypeError, ValueError):
+                priority = 80
             record = MemoryRecord(
                 content=content,
                 type=mem_type,
-                priority=int(mem.get("priority", 80)),
+                priority=priority,
                 scope=scope,
                 scene_name=str(mem.get("scene_name", "seeded")),
                 metadata={"author": author} if author else {},
             )
-            reason = ""
-            if self.shared and self.cfg.firewall_enabled:
-                hit = heuristic_screen(content)
-                if hit:
-                    reason = f"heuristic:{hit}"
-                elif self.cfg.team_write_review:
-                    reason = "policy:team-write-review"
+            reason = self._screen(content) if self.shared else ""
             self.store.insert_l1(record, embedding, quarantine=reason)
             if reason:
-                self.ledger.emit(
-                    "firewall.quarantine",
-                    json.dumps({"id": record.id, "content": record.content, "reason": reason, "author": author},
-                               ensure_ascii=False, sort_keys=True),
-                )
+                self._held(record, reason, author)
             else:
                 self.ledger.emit("l1.seed", record.content)
             inserted += 1
@@ -213,6 +214,29 @@ class MemoryCore:
         self._audit("consolidate", str(result))
         return result
 
+    def _screen(self, content: str) -> str:
+        if not self.cfg.firewall_enabled:
+            return ""
+        hit = heuristic_screen(content)
+        if hit:
+            return f"heuristic:{hit}"
+        if self.shared and self.cfg.team_write_review:
+            return "policy:team-write-review"
+        return ""
+
+    def _held(self, record: MemoryRecord, reason: str, author: str) -> None:
+        self.ledger.emit(
+            "firewall.quarantine",
+            json.dumps({"id": record.id, "content_sha256": governance.content_digest(record.content),
+                        "reason": reason, "author": author}, sort_keys=True),
+        )
+        self._audit("firewall_quarantine", f"{record.id}: {reason}")
+
+    def _team_row_visible(self, row: dict[str, Any]) -> bool:
+        if not row.get("quarantine"):
+            return True
+        return self.admin or governance.metadata_of(row).get("author") == self.member
+
     def _owner_of(self, memory_id: str) -> MemoryCore | None:
         assert self.store
         if self.store.get_l1_by_ids([memory_id]):
@@ -223,21 +247,30 @@ class MemoryCore:
                 return self.team
         return None
 
-    async def forget(self, ids: list[str], cascade: bool = True) -> dict[str, Any]:
+    async def forget(self, ids: list[str], cascade: bool = True, sources: bool = True) -> dict[str, Any]:
         assert self.store, "call initialize() first"
-        deleted = scene_lines = 0
+        deleted = scene_lines = sources_deleted = 0
         residual: set[str] = set()
         refused = []
+        indexes: dict[int, dict[str, list[str]]] = {}
         for memory_id in dict.fromkeys(ids):
             owner = self._owner_of(memory_id)
             if owner is None or owner.store is None:
                 refused.append(memory_id)
                 continue
-            targets = [memory_id] + (governance.superseded_lineage(owner.store, [memory_id]) if cascade else [])
+            index = indexes.setdefault(id(owner), governance.successor_index(owner.store)) if cascade else {}
+            targets = [memory_id] + (governance.superseded_lineage(owner.store, [memory_id], index) if cascade else [])
             rows = owner.store.get_l1_by_ids(targets)
+            source_ids = sorted({int(i) for r in rows for i in governance.metadata_of(r).get("source_l0_ids", [])
+                                 if str(i).isdigit()})
             deleted += owner.store.delete_l1(targets)
+            governance.clear_markers(owner.store, targets)
+            if sources and source_ids:
+                sources_deleted += owner.store.delete_l0(source_ids)
             scene_lines += governance.scrub_scene_files(owner.cfg.scenes_dir, targets)
             residual.update(governance.residual_files(owner.cfg, [r["content"] for r in rows]))
+            if owner.ledger.enabled and owner.ledger.entries_path.exists():
+                residual.add(owner.ledger.entries_path.name)
             for row in rows:
                 owner.ledger.emit(
                     "l1.forget",
@@ -245,7 +278,7 @@ class MemoryCore:
                                sort_keys=True),
                 )
             owner._audit("forget", ",".join(targets[:20]))
-        return {"deleted": deleted, "scene_lines_removed": scene_lines,
+        return {"deleted": deleted, "source_messages_deleted": sources_deleted, "scene_lines_removed": scene_lines,
                 "residual_files": sorted(residual), "refused": refused}
 
     async def update(self, memory_id: str, content: str) -> dict[str, Any]:
@@ -264,20 +297,22 @@ class MemoryCore:
             scope=old.get("scope", "user"),
             scene_name=old.get("scene_name", ""),
             session_key=old.get("session_key", ""),
-            metadata={"updated_from": memory_id, **({"author": self.member} if self.member else {})},
+            metadata={**governance.metadata_of(old), "updated_from": memory_id,
+                      "author": governance.metadata_of(old).get("author") or self.member},
         )
-        hit = heuristic_screen(content) if owner.cfg.firewall_enabled else None
+        reason = owner._screen(content)
         embedding = None
         if owner.embedder.enabled and owner.store.vec_enabled:
             try:
                 embedding = await owner.embedder.embed_one(content)
             except Exception as err:
                 log.warning("Update embedding failed (stored without vector): %s", err)
-        if hit:
-            owner.store.insert_l1(record, embedding, quarantine=f"heuristic:{hit}")
-            return {"status": "quarantined", "id": record.id, "reason": f"heuristic:{hit}"}
+        if reason:
+            owner.store.insert_l1(record, embedding, quarantine=reason)
+            owner._held(record, reason, self.member)
+            return {"status": "quarantined", "id": record.id, "reason": reason}
         owner.store.insert_l1(record, embedding)
-        owner.store.mark_superseded([memory_id], record.id)
+        governance.supersede(owner.store, [memory_id], record.id)
         owner.ledger.emit("l1.update", json.dumps({"old_id": memory_id, "new_id": record.id}, sort_keys=True))
         owner._audit("update", f"{memory_id} -> {record.id}")
         return {"status": "updated", "id": record.id, "replaces": memory_id}
@@ -290,6 +325,8 @@ class MemoryCore:
         if owner is None or owner.store is None:
             return None
         row = owner.store.get_l1_by_ids([memory_id])[0]
+        if owner is not self and not self._team_row_visible(row):
+            return None
         md = governance.metadata_of(row)
         source_ids = [int(i) for i in md.get("source_l0_ids", []) if str(i).isdigit()]
         sources = owner.store.get_l0_by_ids(source_ids) if owner is self else []
@@ -358,7 +395,8 @@ class MemoryCore:
     async def reject_quarantined(self, ids: list[str]) -> int:
         """Human review rejected: poisoned memories are deleted (receipted)."""
         assert self.store, "call initialize() first"
-        quarantined_ids = {r["id"] for r in self.store.get_quarantined(limit=10_000)}
+        quarantined_ids = {r["id"] for r in self.store.get_quarantined(limit=10_000)
+                           if not str(r["quarantine"]).startswith("rollback:")}
         ids = [i for i in ids if i in quarantined_ids]  # only quarantined rows are deletable here
         deleted = self.store.delete_l1(ids)
         if deleted:
@@ -418,6 +456,7 @@ class MemoryCore:
 
         l1_inserted = 0
         superseded_links: list[tuple[str, str]] = []
+        id_map: dict[str, str] = {}
         for row in data.get("l1_records", []):
             content = str(row.get("content", "")).strip()
             if not content or self.store.l1_content_exists(content):
@@ -445,14 +484,21 @@ class MemoryCore:
                 id=str(row.get("id") or new_id()),
                 created_at=int(row.get("created_at") or now_ms()),
                 updated_at=int(row.get("updated_at") or now_ms()),
+                scope=row.get("scope") if row.get("scope") in MEMORY_SCOPES and not self.team else "user",
             )
-            self.store.insert_l1(record, embedding)
+            taken = self.store.get_l1_by_ids([record.id]) or (
+                self.team is not None and self.team.store is not None and self.team.store.get_l1_by_ids([record.id])
+            )
+            if taken:
+                original_id, record.id = record.id, new_id()
+                id_map[original_id] = record.id
+            self.store.insert_l1(record, embedding, quarantine=str(row.get("quarantine") or ""))
             if row.get("superseded_by"):
                 superseded_links.append((record.id, str(row["superseded_by"])))
             l1_inserted += 1
         # restore conflict-resolution state — superseded memories must not resurrect
         for old_id, successor_id in superseded_links:
-            self.store.mark_superseded([old_id], successor_id)
+            self.store.mark_superseded([id_map.get(old_id, old_id)], id_map.get(successor_id, successor_id))
 
         l0_inserted = 0
         for row in data.get("l0_conversations", []):

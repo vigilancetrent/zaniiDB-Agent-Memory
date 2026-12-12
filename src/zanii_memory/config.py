@@ -115,7 +115,7 @@ class Settings(BaseSettings):
     gateway_api_key: str = ""
     gateway_members: str = ""
     gateway_team_admins: str = ""
-    team_write_review: bool = False
+    team_write_review: bool = True
     recall_flag_conflicts: bool = True
     cors_origins: str = ""  # comma-separated allow-list; empty = no CORS headers
 

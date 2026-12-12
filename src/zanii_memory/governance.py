@@ -12,6 +12,7 @@ from .types import now_ms
 
 HIT_PREFIX = "hit:"
 CONFLICT_PREFIX = "conflict:"
+SUPERSEDED_AT_PREFIX = "superseded_at:"
 
 
 def metadata_of(row: dict[str, Any]) -> dict[str, Any]:
@@ -28,11 +29,16 @@ def content_digest(content: str) -> str:
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
-def superseded_lineage(store: MemoryStore, ids: list[str]) -> list[str]:
+def successor_index(store: MemoryStore) -> dict[str, list[str]]:
     by_successor: dict[str, list[str]] = {}
     for row in store.get_all_l1():
         if row.get("superseded_by"):
             by_successor.setdefault(row["superseded_by"], []).append(row["id"])
+    return by_successor
+
+
+def superseded_lineage(store: MemoryStore, ids: list[str], by_successor: dict[str, list[str]] | None = None) -> list[str]:
+    by_successor = successor_index(store) if by_successor is None else by_successor
     found: list[str] = []
     frontier = list(ids)
     seen = set(ids)
@@ -61,7 +67,8 @@ def scrub_scene_files(scenes_dir: Path, ids: list[str]) -> int:
 
 
 def residual_files(cfg: Settings, contents: list[str]) -> list[str]:
-    needles = [c.strip().lower() for c in contents if len(c.strip()) >= 12]
+    needles = [{t for t in tokens(c) if len(t) > 3} for c in contents]
+    needles = [n for n in needles if n]
     if not needles:
         return []
     candidates = [cfg.persona_path]
@@ -71,16 +78,38 @@ def residual_files(cfg: Settings, contents: list[str]) -> list[str]:
     hits = []
     for path in candidates:
         if path.exists():
-            text = path.read_text(encoding="utf-8").lower()
-            if any(n in text for n in needles):
+            words = tokens(path.read_text(encoding="utf-8"))
+            if any(len(n & words) >= max(1, (len(n) + 1) // 2) for n in needles):
                 hits.append(path.name)
     return hits
 
 
 def record_hits(store: MemoryStore, ids: list[str]) -> None:
     stamp = str(now_ms())
+    store.set_kv_many([(HIT_PREFIX + memory_id, stamp) for memory_id in ids])
+
+
+def clear_markers(store: MemoryStore, ids: list[str]) -> None:
+    items = []
     for memory_id in ids:
-        store.set_kv(HIT_PREFIX + memory_id, stamp)
+        for rival in conflicts_of(store, memory_id):
+            remaining = [x for x in conflicts_of(store, rival) if x != memory_id]
+            items.append((CONFLICT_PREFIX + rival, json.dumps(remaining) if remaining else ""))
+        items += [(HIT_PREFIX + memory_id, ""), (CONFLICT_PREFIX + memory_id, ""), (SUPERSEDED_AT_PREFIX + memory_id, "")]
+    store.set_kv_many(items)
+
+
+def supersede(store: MemoryStore, old_ids: list[str], new_id: str) -> int:
+    changed = store.mark_superseded(old_ids, new_id)
+    if changed:
+        stamp = str(now_ms())
+        store.set_kv_many([(SUPERSEDED_AT_PREFIX + i, stamp) for i in old_ids])
+    return changed
+
+
+def superseded_at(store: MemoryStore, row: dict[str, Any]) -> int:
+    value = store.get_kv(SUPERSEDED_AT_PREFIX + row["id"])
+    return int(value) if value and value.isdigit() else row["updated_at"]
 
 
 def last_hit(store: MemoryStore, memory_id: str) -> int | None:
@@ -106,10 +135,10 @@ def add_conflict(store: MemoryStore, a: str, b: str) -> None:
             store.set_kv(CONFLICT_PREFIX + x, json.dumps(current + [y]))
 
 
-def valid_at(row: dict[str, Any], at_ms: int) -> bool:
+def valid_at(store: MemoryStore, row: dict[str, Any], at_ms: int) -> bool:
     if row["created_at"] > at_ms or row.get("quarantine"):
         return False
-    return not row.get("superseded_by") or row["updated_at"] > at_ms
+    return not row.get("superseded_by") or superseded_at(store, row) > at_ms
 
 
 def tokens(text: str) -> set[str]:
@@ -120,7 +149,7 @@ def search_as_of(store: MemoryStore, query: str, at_ms: int, limit: int = 10) ->
     wanted = tokens(query)
     scored = []
     for row in store.get_all_l1():
-        if not valid_at(row, at_ms):
+        if not valid_at(store, row, at_ms):
             continue
         overlap = len(wanted & tokens(row["content"])) if wanted else 1
         if overlap:
@@ -129,16 +158,17 @@ def search_as_of(store: MemoryStore, query: str, at_ms: int, limit: int = 10) ->
     return [
         {"id": r["id"], "content": r["content"], "type": r["type"], "priority": r["priority"],
          "scope": r.get("scope", "user"), "created_at": r["created_at"],
-         "superseded": bool(r.get("superseded_by")), "score": float(s)}
+         "replaced_later": bool(r.get("superseded_by")), "score": float(s)}
         for s, _, r in scored[:limit]
     ]
 
 
 def plan_rollback(store: MemoryStore, at_ms: int) -> dict[str, list[str]]:
     rows = store.get_all_l1()
-    newer = {r["id"] for r in rows if r["created_at"] > at_ms and not r.get("quarantine")}
+    newer = {r["id"] for r in rows if r["created_at"] > at_ms}
+    active_newer = {r["id"] for r in rows if r["id"] in newer and not r.get("quarantine")}
     restore = [
         r["id"] for r in rows
         if r["created_at"] <= at_ms and r.get("superseded_by") in newer
     ]
-    return {"quarantine": sorted(newer), "restore": sorted(restore)}
+    return {"quarantine": sorted(active_newer), "restore": sorted(restore)}

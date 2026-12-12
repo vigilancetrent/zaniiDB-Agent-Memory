@@ -13,7 +13,7 @@ def h(key):
 
 @pytest.fixture
 def team_cfg(cfg):
-    return cfg.model_copy(update={"gateway_members": f"alice:{ALICE},bob:{BOB}"})
+    return cfg.model_copy(update={"gateway_members": f"alice:{ALICE},bob:{BOB}", "team_write_review": False})
 
 
 def contents(resp):

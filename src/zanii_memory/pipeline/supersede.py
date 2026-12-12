@@ -14,7 +14,7 @@ import logging
 import re
 
 from ..config import Settings
-from ..governance import add_conflict
+from ..governance import add_conflict, supersede
 from ..llm import LLMClient
 from ..provable import emit_via_store
 from ..store import MemoryStore
@@ -67,15 +67,17 @@ async def resolve_conflicts(
     pairs: list[tuple[MemoryRecord, list[dict]]] = []
     new_ids = {record.id for record, _ in new_items}
     for record, embedding in new_items:
-        if embedding is None or not store.vec_enabled:
-            continue
+        if embedding is not None and store.vec_enabled:
+            near = [h for h in store.vector_search_l1(embedding, limit=6)
+                    if h.get("distance", 1.0) <= cfg.supersede_max_distance]
+        else:
+            near = store.keyword_search_l1(record.content, limit=6, type=record.type)
         candidates = [
             h
-            for h in store.vector_search_l1(embedding, limit=6)
+            for h in near
             if h["id"] != record.id
             and h["id"] not in new_ids  # never supersede same-batch siblings
             and h["type"] == record.type  # guard: a memory can only supersede its own type
-            and h.get("distance", 1.0) <= cfg.supersede_max_distance
         ][:3]
         if candidates:
             pairs.append((record, candidates))
@@ -114,7 +116,7 @@ async def resolve_conflicts(
                 log.info("CONFLICT flagged: %r vs %r", new_by_id[item["new_id"]][:120], content_by_id[rival][:120])
         old_ids = [i for i in item.get("supersedes", []) if i in candidate_ids]
         if old_ids:
-            superseded += store.mark_superseded(old_ids, item["new_id"])
+            superseded += supersede(store, old_ids, item["new_id"])
             for old_id in old_ids:  # audit trail: exactly what replaced what
                 log.info(
                     "SUPERSEDE: %r -> replaced by %r",

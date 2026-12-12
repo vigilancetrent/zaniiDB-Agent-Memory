@@ -407,6 +407,25 @@ class SqliteStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def delete_l0(self, ids: list[int]) -> int:
+        if not ids:
+            return 0
+        placeholders = ",".join("?" * len(ids))
+        with self._lock:
+            cur = self.db.execute(f"DELETE FROM l0_conversations WHERE id IN ({placeholders})", ids)
+            self.db.commit()
+            return cur.rowcount
+
+    def set_kv_many(self, items: list[tuple[str, str]]) -> None:
+        if not items:
+            return
+        with self._lock:
+            self.db.executemany(
+                "INSERT INTO kv_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                items,
+            )
+            self.db.commit()
+
     def restore_superseded(self, ids: list[str]) -> int:
         if not ids:
             return 0
