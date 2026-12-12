@@ -135,7 +135,10 @@ Everything has a default; the system runs with zero configuration. Set `ZANII_LL
 | `ZANII_LLM_CACHE_PATH` | — | Exact-request LLM/embedding response cache (SQLite); identical requests replay free. The benchmark enables it automatically |
 | `ZANII_GATEWAY_HOST` / `_PORT` | `127.0.0.1:8520` | Gateway bind |
 | `ZANII_GATEWAY_API_KEY` | — | When set, all routes except `/health` require `Authorization: Bearer <key>` |
-| `ZANII_GATEWAY_MEMBERS` | — | `name:key,name:key` for a shared gateway. Each member gets an isolated store; `team` memories are shared. Replaces `ZANII_GATEWAY_API_KEY`. SQLite only |
+| `ZANII_GATEWAY_MEMBERS` | none | `name:key,name:key` for a shared gateway. Each member gets an isolated store; `team` memories are shared. Replaces `ZANII_GATEWAY_API_KEY`. SQLite only |
+| `ZANII_GATEWAY_TEAM_ADMINS` | none | Members who may review held team memory |
+| `ZANII_TEAM_WRITE_REVIEW` | `false` | Hold every team write for admin review |
+| `ZANII_RECALL_FLAG_CONFLICTS` | `true` | Mark conflicting memories in recall |
 | `ZANII_CORS_ORIGINS` | — | Comma-separated CORS allow-list (empty = none) |
 
 A `.env` file in the working directory is also read.
@@ -331,6 +334,28 @@ ZANII_GATEWAY_MEMBERS="alice:<key-16+-chars>,bob:<key-16+-chars>" zanii-memory s
 - Any member can add team memory. Member names are `a-z`, `0-9`, `_` and `-`; `team` is reserved.
 - `/health` does not report memory counts in this mode.
 - This mode needs the SQLite backend for now.
+
+## Memory governance
+
+Tools to correct, trace and undo what the agent remembers. All of them work over HTTP, and the first three are also MCP tools.
+
+| Need | HTTP | MCP tool |
+| --- | --- | --- |
+| Forget memories for good | `POST /memories/forget {ids[], cascade?}` | `forget_memory` |
+| Correct a memory | `POST /memories/update {id, content}` | `update_memory` |
+| See where a memory came from | `GET /memories/{id}` | `explain_memory` |
+| What was true on a date | `POST /search/as-of {as_of, query?}` | |
+| Undo everything learned after a date | `POST /rollback {as_of, apply?}` | |
+
+- **Forget** deletes the memory, its vector and its older versions, removes its lines from scene files, and records a ledger receipt with only a SHA-256 of the text. The reply lists files where the text may still appear in other words, such as `persona.md`.
+- **Update** stores the new text and keeps the old one as history. New text that looks like an injection is held for review instead.
+- **Explain** shows status, the conversation lines that produced the memory and their channels, what it replaced, the author for team memory, conflicts, and when recall last used it.
+- **Rollback** is a dry run unless `apply` is true. Applying it moves memories learned after the date to quarantine (reversible) and restores what they replaced.
+- **Conflicts:** when two memories cannot both be true and nothing says which is newer, recall marks them and asks the agent to check with the user (`ZANII_RECALL_FLAG_CONFLICTS`, on by default). Needs embeddings.
+- **Safer merges:** with an LLM configured, consolidation only merges a near-duplicate after the LLM confirms the kept text states every fact of the dropped one. If the check fails, both are kept.
+- **Use-aware decay:** episodic retention counts from the last time recall used a memory, so memories in active use are not decayed.
+
+Team memory on a shared gateway: team writes go through the firewall screen, `ZANII_TEAM_WRITE_REVIEW=true` holds every team write for review, and `ZANII_GATEWAY_TEAM_ADMINS=alice,bob` names who may review them (`GET /quarantine?team=true`, and `"team": true` on release and reject). Team memory can be updated or forgotten by its author or a team admin.
 
 ## Skills (SOPs distilled from memory)
 
