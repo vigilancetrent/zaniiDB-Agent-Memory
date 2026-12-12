@@ -221,7 +221,9 @@ async def run_extraction(
     previous_scene = store.get_kv(f"scene:{session_key}") or ""
     prompt = build_extraction_prompt(rows, background, previous_scene)
 
-    text = await llm.complete(prompt, system=EXTRACTION_SYSTEM_PROMPT, timeout=240)
+    text = await llm.complete(
+        prompt, system=EXTRACTION_SYSTEM_PROMPT, timeout=240, max_tokens=cfg.pipeline_max_output_tokens
+    )
     scenes = parse_extraction(text)
     if scenes is None:
         failures += 1

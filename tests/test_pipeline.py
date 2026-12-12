@@ -59,3 +59,24 @@ def test_scene_files_append_and_read(tmp_path):
 def test_slugify():
     assert slugify("I am helping X with Y!") == "i-am-helping-x-with-y"
     assert slugify("///") == "scene"
+
+
+async def test_extraction_uses_configured_output_token_limit(cfg):
+    from zanii_memory.core import MemoryCore
+    from zanii_memory.pipeline.extractor import run_extraction
+
+    seen = {}
+
+    class CaptureLLM:
+        enabled = True
+
+        async def complete(self, prompt, **kw):
+            seen.update(kw)
+            return "[]"
+
+    core = MemoryCore(cfg.model_copy(update={"pipeline_max_output_tokens": 12345}))
+    await core.initialize()
+    core.store.record_l0("s1", "user", "I prefer green tea", None)
+    await run_extraction(core.store, CaptureLLM(), core.embedder, core.cfg, "s1")
+    await core.close()
+    assert seen["max_tokens"] == 12345

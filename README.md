@@ -139,6 +139,7 @@ Everything has a default; the system runs with zero configuration. Set `ZANII_LL
 | `ZANII_GATEWAY_TEAM_ADMINS` | none | Members who may review held team memory |
 | `ZANII_TEAM_WRITE_REVIEW` | `true` | Hold every team write for admin review |
 | `ZANII_RECALL_FLAG_CONFLICTS` | `true` | Mark conflicting memories in recall |
+| `ZANII_PIPELINE_MAX_OUTPUT_TOKENS` | `16000` | Output token limit for memory extraction; reasoning models need room to think before the JSON |
 | `ZANII_CORS_ORIGINS` | — | Comma-separated CORS allow-list (empty = none) |
 
 A `.env` file in the working directory is also read.

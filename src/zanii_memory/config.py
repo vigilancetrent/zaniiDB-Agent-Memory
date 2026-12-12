@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     # overflowed prompt returns unparseable output). ~48k chars ~= 12k tokens,
     # safe on small local models; raise it for large-context backends.
     pipeline_max_prompt_chars: int = 48000
+    pipeline_max_output_tokens: int = Field(16000, ge=256, le=200000)
 
     # Full-text tokenization: "unicode61" (default) or "trigram" (CJK-friendly, SQLite;
     # queries need a contiguous substring of >= 3 characters). Applies at DB creation.
