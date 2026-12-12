@@ -331,3 +331,14 @@ def test_forget_route_can_keep_source_messages(cfg):
         mem = client.post("/search/memories", json={"query": "locker"}).json()["results"][0]
         result = client.post("/memories/forget", json={"ids": [mem["id"]], "sources": False}).json()
         assert result["deleted"] == 1 and result["source_messages_deleted"] == 0
+
+
+async def test_forget_keeps_source_messages_other_memories_still_use(core):
+    l0 = core.store.record_l0("s1", "user", "I live in Berlin and work as a nurse", None)
+    home = insert(core, "The user lives in Berlin", metadata={"source_l0_ids": [str(l0)]})
+    job = insert(core, "The user works as a nurse", metadata={"source_l0_ids": [str(l0)]})
+
+    result = await core.forget([job.id], cascade=False)
+
+    assert result["source_messages_deleted"] == 0 and result["source_messages_kept_shared"] == 1
+    assert (await core.explain(home.id))["sources"][0]["id"] == l0

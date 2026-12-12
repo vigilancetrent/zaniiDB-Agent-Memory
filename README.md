@@ -357,7 +357,7 @@ Tools to correct, trace and undo what the agent remembers. All of them work over
 | What was true on a date | `POST /search/as-of {as_of, query?}` | |
 | Undo everything learned after a date | `POST /rollback {as_of, apply?}` | |
 
-- **Forget** deletes the memory, its vector, its older versions and the conversation messages it was learned from (`"sources": false` keeps them), removes its lines from scene files, and records a ledger receipt with only a SHA-256 of the text. The reply lists files where the fact may still appear in other words, such as `persona.md`. Earlier ledger entries (the local `ledger_entries.jsonl`) are an append-only record and are not rewritten.
+- **Forget** deletes the memory, its vector, its older versions and the conversation messages it was learned from, unless another memory still uses them (`"sources": false` keeps them all), removes its lines from scene files, and records a ledger receipt with only a SHA-256 of the text. The reply lists files where the fact may still appear in other words, such as `persona.md`. Earlier ledger entries (the local `ledger_entries.jsonl`) are an append-only record and are not rewritten.
 - **Update** stores the new text and keeps the old one as history. New text that looks like an injection is held for review instead.
 - **Explain** shows status, the conversation lines that produced the memory and their channels, what it replaced, the author for team memory, conflicts, and when recall last used it.
 - **Rollback** is a dry run unless `apply` is true. Applying it moves memories learned after the date to quarantine (reversible) and restores what they replaced.

@@ -249,7 +249,7 @@ class MemoryCore:
 
     async def forget(self, ids: list[str], cascade: bool = True, sources: bool = True) -> dict[str, Any]:
         assert self.store, "call initialize() first"
-        deleted = scene_lines = sources_deleted = 0
+        deleted = scene_lines = sources_deleted = sources_kept = 0
         residual: set[str] = set()
         refused = []
         indexes: dict[int, dict[str, list[str]]] = {}
@@ -266,7 +266,10 @@ class MemoryCore:
             deleted += owner.store.delete_l1(targets)
             governance.clear_markers(owner.store, targets)
             if sources and source_ids:
-                sources_deleted += owner.store.delete_l0(source_ids)
+                still_used = {int(i) for r in owner.store.get_all_l1()
+                              for i in governance.metadata_of(r).get("source_l0_ids", []) if str(i).isdigit()}
+                sources_deleted += owner.store.delete_l0([i for i in source_ids if i not in still_used])
+                sources_kept += len([i for i in source_ids if i in still_used])
             scene_lines += governance.scrub_scene_files(owner.cfg.scenes_dir, targets)
             residual.update(governance.residual_files(owner.cfg, [r["content"] for r in rows]))
             if owner.ledger.enabled and owner.ledger.entries_path.exists():
@@ -278,7 +281,8 @@ class MemoryCore:
                                sort_keys=True),
                 )
             owner._audit("forget", ",".join(targets[:20]))
-        return {"deleted": deleted, "source_messages_deleted": sources_deleted, "scene_lines_removed": scene_lines,
+        return {"deleted": deleted, "source_messages_deleted": sources_deleted,
+                "source_messages_kept_shared": sources_kept, "scene_lines_removed": scene_lines,
                 "residual_files": sorted(residual), "refused": refused}
 
     async def update(self, memory_id: str, content: str) -> dict[str, Any]:
