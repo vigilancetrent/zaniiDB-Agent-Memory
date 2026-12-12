@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,7 +28,7 @@ class Settings(BaseSettings):
     anthropic_version: str = "2023-06-01"  # sent as anthropic-version header in native mode
     # >0 overrides every LLM call timeout (seconds) — for slow local backends
     # (Ollama on laptop hardware needs 600-1200s for large extraction prompts).
-    llm_timeout_s: float = 0
+    llm_timeout_s: float = Field(0, ge=0, allow_inf_nan=False)
 
     # Embeddings (OpenAI-compatible) — fall back to the LLM endpoint/key when unset.
     embedding_base_url: str = ""
@@ -42,7 +43,7 @@ class Settings(BaseSettings):
     # Per-entry cap: one very long memory must not consume the whole budget.
     # Over-long entries are truncated (not dropped), preserving score order.
     recall_max_chars_per_memory: int = 600
-    recall_timeout_s: float = 5.0
+    recall_timeout_s: float = Field(5.0, gt=0, allow_inf_nan=False)
     # Present selected memories oldest->newest (selection stays relevance-ranked).
     # Off by default; not yet benchmark-validated in isolation.
     recall_chronological: bool = False
@@ -53,7 +54,7 @@ class Settings(BaseSettings):
     # Pipeline triggers
     pipeline_every_n_turns: int = 5
     pipeline_warmup: bool = True
-    pipeline_idle_timeout_s: int = 600
+    pipeline_idle_timeout_s: int = Field(600, gt=0)
     pipeline_persona_every_n: int = 50
     pipeline_max_memories: int = 20
     pipeline_skills: bool = True  # distill SOP/skill docs after each persona regeneration
